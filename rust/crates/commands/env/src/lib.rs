@@ -302,7 +302,105 @@ fn run_parse(ctx: &Ctx) {
     // Go iterates over a map (random order); input order here
     let mut out = String::new();
     for (key, value) in envs {
-        out.push_str(&format!("{key}={value}\n"));
+        out.push_str(&format!("{key}={}\n", dot_env_value(&value)));
     }
     print!("{out}");
+}
+
+/// `dotEnvValue` (cmd/env_parse.go): quotes value so that `qovery env import`, which reads the
+/// file with godotenv, gets it back unchanged.
+fn dot_env_value(value: &str) -> String {
+    if !value.ends_with('\\') && !value.ends_with('"') {
+        let mut out = String::with_capacity(value.len() + 2);
+        out.push('"');
+        for ch in value.chars() {
+            match ch {
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '"' => out.push_str("\\\""),
+                '$' => out.push_str("\\$"),
+                _ => out.push(ch),
+            }
+        }
+        out.push('"');
+        out
+    } else if value.ends_with('"') && !value.contains(['\'', '\r']) {
+        // godotenv drops a trailing \" inside double quotes; single quotes are read verbatim
+        // (except CRLF, which godotenv turns into LF before parsing).
+        format!("'{value}'")
+    } else {
+        // No godotenv quoting reads these back (a value ending in \, or ending in " with a '
+        // or a CR inside), so keep the old bare form.
+        value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_back(envs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        let file: String = envs
+            .iter()
+            .map(|(key, value)| format!("{key}={}\n", dot_env_value(value)))
+            .collect();
+        dotenv::unmarshal_bytes(file.as_bytes()).unwrap()
+    }
+
+    // `qovery env parse` writes the .env file that `qovery env import` reads with godotenv,
+    // so every value must come back exactly as Heroku returned it.
+    #[test]
+    fn heroku_json_output_reads_back_unchanged() {
+        let envs = [
+            ("PLAIN", "production"),
+            (
+                "DJANGO_KEY",
+                "yah11x_6tj0+kcqya1$99opc4fk=@z4bf1o^69-81t4_+nqyky",
+            ),
+            (
+                "BCRYPT",
+                "$2b$12$38xXit9gmGbCLkvbFNrgOeKFxDrMC..7sZ1bBgBUhi4ER/eDRf588",
+            ),
+            ("BRACED", "https://${HOST}/callback"),
+            ("COMMENT", "see ticket #4521 for details"),
+            (
+                "JSON_ESCAPES",
+                r#"{"private_key":"-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n"}"#,
+            ),
+            ("SPACES", "  padded  "),
+            ("TRAILING_DQUOTE", r#"say "hi""#),
+            ("BACKSLASH_DOLLAR", r"a\$B"),
+            ("EMPTY", ""),
+            ("PHONE", "+15551234567"),
+            ("ZERO_PADDED", "007"),
+        ];
+        let got = read_back(&envs);
+        for (key, value) in envs {
+            assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}");
+        }
+        assert_eq!(got.len(), envs.len());
+    }
+
+    // A multi-line value, or one starting with a quote, used to make the whole file unreadable,
+    // so `qovery env import` imported nothing.
+    #[test]
+    fn heroku_json_output_stays_readable() {
+        let envs = [
+            ("NODE_ENV", "production"),
+            (
+                "PRIVATE_KEY",
+                "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n",
+            ),
+            ("CRLF", "line one\r\nline two"),
+            ("LEADING_DQUOTE", r#""quoted" and more"#),
+            ("LEADING_SQUOTE", "'single' and more"),
+        ];
+        let got = read_back(&envs);
+        let want: BTreeMap<String, String> = envs
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        assert_eq!(got, want);
+    }
 }

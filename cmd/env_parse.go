@@ -6,6 +6,7 @@ import (
 	"github.com/qovery/qovery-cli/utils"
 	"github.com/spf13/cobra"
 	"os"
+	"strings"
 )
 
 var parseHerokuJson bool
@@ -62,9 +63,29 @@ var envParseCmd = &cobra.Command{
 		}
 
 		for key, value := range envs {
-			fmt.Printf("%s=%s\n", key, value)
+			fmt.Printf("%s=%s\n", key, dotEnvValue(value))
 		}
 	},
+}
+
+var dotEnvEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, "\r", `\r`, `"`, `\"`, `$`, `\$`)
+
+// dotEnvValue quotes value so that `qovery env import`, which reads the file with godotenv,
+// gets it back unchanged. Written bare, a newline ends the value (and the next line fails to
+// parse), " #" starts a comment, $NAME is expanded, and surrounding spaces and quotes are stripped.
+func dotEnvValue(value string) string {
+	switch {
+	case !strings.HasSuffix(value, `\`) && !strings.HasSuffix(value, `"`):
+		return `"` + dotEnvEscaper.Replace(value) + `"`
+	case strings.HasSuffix(value, `"`) && !strings.ContainsAny(value, "'\r"):
+		// godotenv drops a trailing \" inside double quotes; single quotes are read verbatim
+		// (except CRLF, which godotenv turns into LF before parsing).
+		return "'" + value + "'"
+	default:
+		// No godotenv quoting reads these back (a value ending in \, or ending in " with a '
+		// or a CR inside), so keep the old bare form.
+		return value
+	}
 }
 
 func init() {
