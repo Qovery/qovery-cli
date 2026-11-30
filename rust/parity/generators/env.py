@@ -56,6 +56,7 @@ cases = [
     c("env parse heroku json trailing quote", J, stdin='{"A":"say \\"hi\\""}'),
     c("env parse heroku json trailing quote and apostrophe", J, stdin='{"A":"it\'s \\"hi\\""}'),
     c("env parse heroku json trailing backslash", J, stdin='{"A":"C:\\\\dir\\\\"}'),
+    c("env parse heroku json trailing quote and carriage return", J, stdin='{"A":"a\\r\\"x\\""}'),
     c("env parse heroku json duplicate key", J, stdin='{"A":"1","A":"2"}'),
     c("env parse heroku json trailing data", J, stdin='{"A":"1"} garbage'),
     c("env parse heroku json null", J, stdin='null'),

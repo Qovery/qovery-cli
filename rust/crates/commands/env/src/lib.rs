@@ -5,7 +5,7 @@ mod gojson;
 
 use qovery_cobra::{Command, Ctx, Flag};
 use qovery_core::{context, exit, telemetry};
-use qovery_log::{println, println_error, println_info};
+use qovery_log::{println, println_error, println_info, println_info_to_stderr};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -302,14 +302,19 @@ fn run_parse(ctx: &Ctx) {
     // Go iterates over a map (random order); input order here
     let mut out = String::new();
     for (key, value) in envs {
-        out.push_str(&format!("{key}={}\n", dot_env_value(&value)));
+        let (quoted, ok) = dot_env_value(&value);
+        if !ok {
+            println_info_to_stderr(unquotable_warning(&key));
+        }
+        out.push_str(&format!("{key}={quoted}\n"));
     }
     print!("{out}");
 }
 
 /// `dotEnvValue` (cmd/env_parse.go): quotes value so that `qovery env import`, which reads the
-/// file with godotenv, gets it back unchanged.
-fn dot_env_value(value: &str) -> String {
+/// file with godotenv, gets it back unchanged. Returns false when no godotenv quoting reads the
+/// value back, and the value is written bare.
+fn dot_env_value(value: &str) -> (String, bool) {
     if !value.ends_with('\\') && !value.ends_with('"') {
         let mut out = String::with_capacity(value.len() + 2);
         out.push('"');
@@ -324,16 +329,23 @@ fn dot_env_value(value: &str) -> String {
             }
         }
         out.push('"');
-        out
+        (out, true)
     } else if value.ends_with('"') && !value.contains(['\'', '\r']) {
         // godotenv drops a trailing \" inside double quotes; single quotes are read verbatim
         // (except CRLF, which godotenv turns into LF before parsing).
-        format!("'{value}'")
+        (format!("'{value}'"), true)
     } else {
         // No godotenv quoting reads these back (a value ending in \, or ending in " with a '
         // or a CR inside), so keep the old bare form.
-        value.to_string()
+        (value.to_string(), false)
     }
+}
+
+/// `unquotableWarning` (cmd/env_parse.go).
+fn unquotable_warning(key: &str) -> String {
+    format!(
+        "{key} ends with a backslash, or with a quote and has an apostrophe or carriage return, so it is written unquoted and qovery env import may read it back differently"
+    )
 }
 
 #[cfg(test)]
@@ -343,7 +355,7 @@ mod tests {
     fn read_back(envs: &[(&str, &str)]) -> BTreeMap<String, String> {
         let file: String = envs
             .iter()
-            .map(|(key, value)| format!("{key}={}\n", dot_env_value(value)))
+            .map(|(key, value)| format!("{key}={}\n", dot_env_value(value).0))
             .collect();
         dotenv::unmarshal_bytes(file.as_bytes()).unwrap()
     }
@@ -402,5 +414,20 @@ mod tests {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect();
         assert_eq!(got, want);
+    }
+
+    // Values that no godotenv quoting reads back are written bare and flagged, so run_parse
+    // warns about them on stderr.
+    #[test]
+    fn unquotable_values_are_flagged() {
+        assert_eq!(dot_env_value(r"C:\dir\"), (r"C:\dir\".to_string(), false));
+        assert_eq!(
+            dot_env_value(r#"it's "hi""#),
+            (r#"it's "hi""#.to_string(), false)
+        );
+        assert_eq!(dot_env_value("a\r\"x\""), ("a\r\"x\"".to_string(), false));
+        assert!(dot_env_value("production").1);
+        assert!(dot_env_value(r#"say "hi""#).1);
+        assert!(unquotable_warning("KEY").starts_with("KEY ends with a backslash"));
     }
 }

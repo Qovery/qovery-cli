@@ -63,7 +63,11 @@ var envParseCmd = &cobra.Command{
 		}
 
 		for key, value := range envs {
-			fmt.Printf("%s=%s\n", key, dotEnvValue(value))
+			quoted, ok := dotEnvValue(value)
+			if !ok {
+				utils.PrintlnInfoToStderr(unquotableWarning(key))
+			}
+			fmt.Printf("%s=%s\n", key, quoted)
 		}
 	},
 }
@@ -73,19 +77,24 @@ var dotEnvEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, "\r", `\r`, `"`, 
 // dotEnvValue quotes value so that `qovery env import`, which reads the file with godotenv,
 // gets it back unchanged. Written bare, a newline ends the value (and the next line fails to
 // parse), " #" starts a comment, $NAME is expanded, and surrounding spaces and quotes are stripped.
-func dotEnvValue(value string) string {
+// It returns false when no godotenv quoting reads the value back, and the value is written bare.
+func dotEnvValue(value string) (string, bool) {
 	switch {
 	case !strings.HasSuffix(value, `\`) && !strings.HasSuffix(value, `"`):
-		return `"` + dotEnvEscaper.Replace(value) + `"`
+		return `"` + dotEnvEscaper.Replace(value) + `"`, true
 	case strings.HasSuffix(value, `"`) && !strings.ContainsAny(value, "'\r"):
 		// godotenv drops a trailing \" inside double quotes; single quotes are read verbatim
 		// (except CRLF, which godotenv turns into LF before parsing).
-		return "'" + value + "'"
+		return "'" + value + "'", true
 	default:
 		// No godotenv quoting reads these back (a value ending in \, or ending in " with a '
 		// or a CR inside), so keep the old bare form.
-		return value
+		return value, false
 	}
+}
+
+func unquotableWarning(key string) string {
+	return fmt.Sprintf("%s ends with a backslash, or with a quote and has an apostrophe or carriage return, so it is written unquoted and qovery env import may read it back differently", key)
 }
 
 func init() {

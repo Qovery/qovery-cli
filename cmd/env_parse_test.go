@@ -12,8 +12,8 @@ import (
 )
 
 // runEnvParseHerokuJson feeds envs to `qovery env parse --heroku-json` as Heroku's JSON and
-// returns what the command prints.
-func runEnvParseHerokuJson(t *testing.T, envs map[string]string) string {
+// returns what the command prints on stdout and on stderr.
+func runEnvParseHerokuJson(t *testing.T, envs map[string]string) (string, string) {
 	t.Helper()
 	t.Setenv("QOVERY_TELEMETRY", "false")
 
@@ -23,23 +23,30 @@ func runEnvParseHerokuJson(t *testing.T, envs map[string]string) string {
 	require.NoError(t, err)
 	stdoutR, stdoutW, err := os.Pipe()
 	require.NoError(t, err)
+	stderrR, stderrW, err := os.Pipe()
+	require.NoError(t, err)
 	go func() {
 		_, _ = stdinW.Write(payload)
 		_ = stdinW.Close()
 	}()
-	printed := make(chan []byte)
+	printed, warned := make(chan []byte), make(chan []byte)
 	go func() {
 		b, _ := io.ReadAll(stdoutR)
 		printed <- b
 	}()
+	go func() {
+		b, _ := io.ReadAll(stderrR)
+		warned <- b
+	}()
 
-	oldStdin, oldStdout, oldFlag := os.Stdin, os.Stdout, parseHerokuJson
-	os.Stdin, os.Stdout, parseHerokuJson = stdinR, stdoutW, true
+	oldStdin, oldStdout, oldStderr, oldFlag := os.Stdin, os.Stdout, os.Stderr, parseHerokuJson
+	os.Stdin, os.Stdout, os.Stderr, parseHerokuJson = stdinR, stdoutW, stderrW, true
 	envParseCmd.Run(envParseCmd, nil)
-	os.Stdin, os.Stdout, parseHerokuJson = oldStdin, oldStdout, oldFlag
+	os.Stdin, os.Stdout, os.Stderr, parseHerokuJson = oldStdin, oldStdout, oldStderr, oldFlag
 	_ = stdoutW.Close()
+	_ = stderrW.Close()
 
-	return string(<-printed)
+	return string(<-printed), string(<-warned)
 }
 
 // `qovery env parse` writes the .env file that `qovery env import` reads with godotenv,
@@ -60,7 +67,9 @@ func TestEnvParseHerokuJsonOutputReadsBackUnchanged(t *testing.T) {
 		"ZERO_PADDED":      "007",
 	}
 
-	got, err := godotenv.Unmarshal(runEnvParseHerokuJson(t, envs))
+	printed, warned := runEnvParseHerokuJson(t, envs)
+	assert.Empty(t, warned)
+	got, err := godotenv.Unmarshal(printed)
 	require.NoError(t, err)
 	for key, value := range envs {
 		assert.Equal(t, value, got[key], key)
@@ -79,7 +88,27 @@ func TestEnvParseHerokuJsonOutputStaysReadable(t *testing.T) {
 		"LEADING_SQUOTE": `'single' and more`,
 	}
 
-	got, err := godotenv.Unmarshal(runEnvParseHerokuJson(t, envs))
+	printed, warned := runEnvParseHerokuJson(t, envs)
+	assert.Empty(t, warned)
+	got, err := godotenv.Unmarshal(printed)
 	require.NoError(t, err)
 	assert.Equal(t, envs, got)
+}
+
+// Values that no godotenv quoting reads back are still written as before, with a warning on
+// stderr that names the key, so the .env on stdout stays clean.
+func TestEnvParseHerokuJsonWarnsAboutUnquotableValues(t *testing.T) {
+	envs := map[string]string{
+		"PLAIN":                "production",
+		"TRAILING_BACKSLASH":   `C:\dir\`,
+		"QUOTE_AND_APOSTROPHE": `it's "hi"`,
+	}
+
+	printed, warned := runEnvParseHerokuJson(t, envs)
+	assert.Contains(t, printed, "TRAILING_BACKSLASH=C:\\dir\\\n")
+	assert.Contains(t, printed, "QUOTE_AND_APOSTROPHE=it's \"hi\"\n")
+	assert.Contains(t, warned, "Info: TRAILING_BACKSLASH ends with a backslash")
+	assert.Contains(t, warned, "Info: QUOTE_AND_APOSTROPHE ends with a backslash")
+	assert.NotContains(t, warned, "PLAIN")
+	assert.NotContains(t, printed, "Info:")
 }
