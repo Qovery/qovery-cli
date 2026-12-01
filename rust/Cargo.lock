@@ -2762,12 +2762,15 @@ name = "qovery-cmd-service"
 version = "1.175.1"
 dependencies = [
  "qovery-api",
+ "qovery-cmd-application",
+ "qovery-cmd-container",
  "qovery-cobra",
  "qovery-core",
  "qovery-log",
  "qovery-services",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

@@ -132,5 +132,101 @@ c("deploy watch failure", ["service", "deploy", "-n", "my-app", "--watch"], fixt
 c("deploy no token", ["service", "deploy", "-n", "my-app"], env={"QOVERY_CLI_ACCESS_TOKEN": ""}, no_context_file=True)
 c("deploy extra arg", ["service", "deploy", "extra", "-n", "my-app"], fixtures=[DEPLOY_OK])
 
+# switch-source
+S = ["service", "switch-source"]
+TS = "2024-05-01T10:00:00Z"
+def route(method, path, body, status=200):
+    return {"method": method, "path": path, "status": status, "body": body}
+def default_result(path, id):
+    return next(r for r in [f for f in DEF if f["path"] == path][0]["body"]["results"] if r["id"] == id)
+CONTAINER = default_result("/environment/env-1/container", "cont-1")
+CRON = default_result("/environment/env-1/job", "cron-1")
+LIFECYCLE = default_result("/environment/env-1/job", "life-1")
+GIT_SOURCE = {"git_repository": {"provider": "GITHUB", "owner": "acme", "url": "https://github.com/acme/api",
+                                 "name": "acme/api", "branch": "main", "dockerfile_path": "Dockerfile"}}
+REGISTRIES = route("GET", "/organization/org-1/containerRegistry", {"results": [
+    {"id": "reg-1", "created_at": TS, "name": "Docker Hub", "kind": "DOCKER_HUB", "url": "https://docker.io"},
+    {"id": "reg-2", "created_at": TS, "name": "docker-hub", "kind": "DOCKER_HUB", "url": "https://docker.io"}]})
+COMMITS = [route("GET", "/%s/commit" % p, {"results": [{"created_at": TS, "git_commit_id": "new999", "tag": "", "message": "m", "author_name": "me"}]})
+           for p in ("application/app-1", "container/cont-1", "job/life-1")]
+PUT_APP = route("PUT", "/application/app-1", APP)
+PUT_IMAGE_APP = route("PUT", "/application/app-1", dict(IMAGE_APP, auto_deploy=False, source={"image": {"image_name": "acme/web", "tag": "1.4.2", "registry": {"id": "reg-2", "name": "docker-hub", "url": "https://docker.io", "kind": "DOCKER_HUB"}}}))
+PUT_CONTAINER = route("PUT", "/container/cont-1", CONTAINER)
+PUT_GIT_CONTAINER = route("PUT", "/container/cont-1", dict(CONTAINER, source=GIT_SOURCE))
+PUT_CRON = route("PUT", "/job/cron-1", CRON)
+PUT_LIFECYCLE = route("PUT", "/job/life-1", dict(LIFECYCLE, source={"docker": dict(GIT_SOURCE["git_repository"] and {"git_repository": GIT_SOURCE["git_repository"]}, dockerfile_path="Dockerfile")}))
+TOKEN_APPS = route("GET", "/environment/env-1/application", {"results": [dict(APP, git_repository=dict(APP["git_repository"], git_token_id="token-1"))]})
+IMAGE = ["--image-registry", "docker-hub", "--image-name", "acme/web", "--image-tag", "1.4.2"]
+def refused(message):
+    return {"exit": 1, "stdout_contains": message, "requests": []}
+c("switch-source no service", S + ["--git-repository", "https://github.com/acme/web"],
+  expect=refused("name the service to switch with one of --application, --container, --cronjob or --lifecycle"))
+c("switch-source two services", S + ["--application", "my-app", "--container", "my-container"] + IMAGE,
+  expect=refused("use only one of --application, --container, --cronjob or --lifecycle"))
+c("switch-source image and git flags", S + ["--application", "my-app", "--image-tag", "1", "--git-repository", "https://github.com/acme/web"],
+  expect=refused("use either the image flags"))
+c("switch-source no source", S + ["--application", "my-app"], expect=refused("give the new source"))
+c("switch-source incomplete image", S + ["--container", "my-container", "--image-name", "acme/api"], expect=refused("are all required to switch to an image"))
+c("switch-source git flag without repository", S + ["--cronjob", "my-cron", "--git-branch", "main"], expect=refused("--git-repository is required to switch to Git"))
+c("switch-source bad git provider", S + ["--application", "my-app", "--git-repository", "https://github.com/acme/web", "--git-provider", "gitea"],
+  expect=refused("--git-provider must be GITHUB, GITLAB or BITBUCKET"))
+c("switch-source unknown git host", S + ["--application", "my-app", "--git-repository", "https://git.acme.dev/acme/web"],
+  expect=refused("cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider"))
+c("switch-source watch without deploy", S + ["--lifecycle", "my-lifecycle"] + IMAGE + ["-w"], expect=refused("--watch only applies with --deploy"))
+c("switch-source application to image", S + ["--application", "my-app"] + IMAGE, fixtures=[REGISTRIES, PUT_IMAGE_APP])
+c("switch-source application to image registry id", S + ["--application", "my-app", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", "1.27"],
+  fixtures=[REGISTRIES, PUT_IMAGE_APP])
+c("switch-source image application to git", S + ["--application", "my-app", "--git-repository", "https://github.com/acme/web", "--git-branch", "main"],
+  fixtures=[IMAGE_APPS, PUT_APP])
+c("switch-source git application keeps provider and token", S + ["--application", "my-app", "--git-repository", "https://gitlab.com/acme/web"],
+  fixtures=[TOKEN_APPS, PUT_APP])
+c("switch-source container to git", S + ["--container", "my-container", "--git-repository", "https://gitlab.com/acme/api",
+  "--git-root-path", "/api", "--dockerfile-path", "docker/Dockerfile"], fixtures=[PUT_GIT_CONTAINER])
+c("switch-source git container to image", S + ["--container", "git-container", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", "1.27"],
+  fixtures=[GIT_CONTAINERS, REGISTRIES, route("PUT", "/container/cont-g", CONTAINER)])
+c("switch-source cronjob to image", S + ["--cronjob", "my-cron"] + IMAGE, fixtures=[REGISTRIES, PUT_CRON])
+c("switch-source lifecycle to git with provider and token", S + ["--lifecycle", "my-lifecycle", "--git-repository", "https://git.acme.dev/acme/jobs",
+  "--git-provider", "GITLAB", "--git-token-id", "token-2"], fixtures=[PUT_LIFECYCLE])
+c("switch-source unknown application", S + ["--application", "nope"] + IMAGE, fixtures=[REGISTRIES])
+c("switch-source unknown cronjob", S + ["--cronjob", "my-lifecycle"] + IMAGE, fixtures=[REGISTRIES])
+c("switch-source unknown registry", S + ["--application", "my-app", "--image-registry", "nope", "--image-name", "x", "--image-tag", "1"], fixtures=[REGISTRIES],
+  expect={"exit": 1, "stdout_contains": "container registry nope not found",
+          "requests": ["GET /environment/env-1/application", "GET /organization/org-1/containerRegistry"]})
+c("switch-source registries error", S + ["--container", "my-container"] + IMAGE, fixtures=[err("GET", "/organization/org-1/containerRegistry")])
+c("switch-source missing image", S + ["--application", "my-app"] + IMAGE,
+  fixtures=[REGISTRIES, route("PUT", "/application/app-1", {"status": 400, "detail": "image acme/web:1.4.2 not found"}, 400)],
+  expect={"exit": 1, "stdout_contains": "400 Bad Request: image acme/web:1.4.2 not found"})
+c("switch-source foreign registry", S + ["--cronjob", "my-cron"] + IMAGE,
+  fixtures=[REGISTRIES, route("PUT", "/job/cron-1", {"status": 404, "detail": "container registry not found"}, 404)])
+c("switch-source application to image deploy", S + ["--application", "my-app", "--deploy"] + IMAGE, fixtures=[REGISTRIES, PUT_IMAGE_APP, DEPLOY_OK])
+c("switch-source application to git deploy", S + ["--application", "my-app", "--deploy", "--git-repository", "https://github.com/acme/web"],
+  fixtures=[IMAGE_APPS, PUT_APP, DEPLOY_OK] + COMMITS)
+c("switch-source container to git deploy", S + ["--container", "my-container", "--deploy", "--git-repository", "https://github.com/acme/api"],
+  fixtures=[PUT_GIT_CONTAINER, route("POST", "/container/cont-1/deploy", dict(st("QUEUED", "exec-new"), id="cont-1"), 202)] + COMMITS)
+c("switch-source container to image deploy", S + ["--container", "my-container", "--deploy"] + IMAGE, fixtures=[REGISTRIES, PUT_CONTAINER, DEPLOY_OK])
+c("switch-source lifecycle to git deploy", S + ["--lifecycle", "my-lifecycle", "--deploy", "--git-repository", "https://github.com/acme/jobs"],
+  fixtures=[PUT_LIFECYCLE, DEPLOY_OK] + COMMITS)
+PORTS = [{"id": "port-1", "name": "p80", "internal_port": 80, "external_port": 443, "publicly_accessible": True, "is_default": True,
+          "protocol": "HTTP", "public_path": "/api", "public_path_rewrite": "/"},
+         {"id": "port-2", "internal_port": 9090, "publicly_accessible": False, "protocol": "GRPC"}]
+ARM_APP = dict(IMAGE_APP, auto_preview=True, cpu_architecture="ARM64", ports=PORTS)
+ARM_CONTAINER = dict(CONTAINER, id="cont-g", name="git-container", source=GIT_SOURCE, auto_deploy=True, cpu_architecture="ARM64", ports=PORTS)
+c("switch-source image application to git resets auto_preview",
+  S + ["--application", "my-app", "--git-repository", "https://github.com/acme/web"],
+  fixtures=[route("GET", "/environment/env-1/application", {"results": [ARM_APP]}), route("PUT", "/application/app-1", dict(APP, auto_preview=False))],
+  expect={"exit": 0, "stdout_contains": "switched to Git https://github.com/acme/web",
+          "requests": ["GET /environment/env-1/application", "PUT /application/app-1", "PUT /application/app-1"]})
+c("switch-source git container to image resets auto_deploy",
+  S + ["--container", "git-container", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", "1.27"],
+  fixtures=[route("GET", "/environment/env-1/container", {"results": [ARM_CONTAINER]}), REGISTRIES,
+            route("PUT", "/container/cont-g", dict(CONTAINER, auto_deploy=False))],
+  expect={"exit": 0, "requests": ["GET /environment/env-1/container", "GET /organization/org-1/containerRegistry",
+                                  "PUT /container/cont-g", "PUT /container/cont-g"]})
+c("switch-source cronjob keeps triggers in one edit", S + ["--cronjob", "my-cron"] + IMAGE,
+  fixtures=[route("GET", "/environment/env-1/job", {"results": [dict(CRON, cpu_architecture="ARM64"), LIFECYCLE]}), REGISTRIES, PUT_CRON],
+  expect={"exit": 0, "requests": ["GET /environment/env-1/job", "GET /organization/org-1/containerRegistry", "PUT /job/cron-1"]})
+c("switch-source application deploy watch", S + ["--application", "my-app", "--deploy", "-w"] + IMAGE,
+  fixtures=[REGISTRIES, PUT_IMAGE_APP, DEPLOY_OK, WATCH], timeout=60)
+
 json.dump({"cases": cases}, open(out, "w"), indent=1)
 print(len(cases))

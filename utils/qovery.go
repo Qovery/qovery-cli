@@ -1567,7 +1567,7 @@ func DeployApplications(client *qovery.APIClient, envId string, applicationList 
 	}
 
 	if tag != "" {
-		return withAPIErrorDetail(deployAllServices(client, envId, req))
+		return WithAPIErrorDetail(deployAllServices(client, envId, req))
 	}
 
 	return deployAllServices(client, envId, req)
@@ -1609,7 +1609,7 @@ func DeployContainers(client *qovery.APIClient, envId string, containerList []*q
 		Jobs:         nil,
 	}
 
-	return withAPIErrorDetail(deployAllServices(client, envId, req))
+	return WithAPIErrorDetail(deployAllServices(client, envId, req))
 }
 
 // DeployContainersAtCommit deploys each Git container at commitId. It checks every container
@@ -1625,7 +1625,7 @@ func DeployContainersAtCommit(client *qovery.APIClient, containerList []*qovery.
 		req := qovery.ContainerDeployRequest{GitCommitId: *qovery.NewNullableString(&commitId)}
 		_, _, err := client.ContainerActionsAPI.DeployContainer(context.Background(), container.Id).ContainerDeployRequest(req).Execute()
 		if err != nil {
-			return fmt.Errorf("cannot deploy container %s at commit %s: %w", container.Name, commitId, withAPIErrorDetail(err))
+			return fmt.Errorf("cannot deploy container %s at commit %s: %w", container.Name, commitId, WithAPIErrorDetail(err))
 		}
 	}
 

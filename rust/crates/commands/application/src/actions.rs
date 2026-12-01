@@ -552,7 +552,7 @@ fn go_service_port(p: &Value) -> Value {
 /// The `qovery.ApplicationEditRequest` built by `cmd/application_update.go` from the current application,
 /// serialized like the Go client (`ToMap`), with `branch` when set. An application without Git repository
 /// is sent without `git_repository` and rejects a `branch`.
-fn application_edit_request(app: &Value, branch: &str) -> Result<Map<String, Value>, String> {
+pub fn application_edit_request(app: &Value, branch: &str) -> Result<Map<String, Value>, String> {
     let mut req = Map::new();
 
     // storage: only when the application has some (Go appends to a nil slice)

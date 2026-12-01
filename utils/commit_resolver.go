@@ -43,6 +43,15 @@ func ResolveLatestApplicationCommit(client *qovery.APIClient, applicationId stri
 	return resolveLatestCommit(commits, serviceName)
 }
 
+func ResolveLatestContainerCommit(client *qovery.APIClient, containerId string, serviceName string) (string, error) {
+	commits, _, err := client.ContainerMainCallsAPI.ListContainerCommit(context.Background(), containerId).Execute()
+	if err != nil {
+		return "", fmt.Errorf("cannot list commits of container %s: %w", serviceName, err)
+	}
+
+	return resolveLatestCommit(commits, serviceName)
+}
+
 func ResolveLatestJobCommit(client *qovery.APIClient, jobId string, serviceName string) (string, error) {
 	commits, _, err := client.JobMainCallsAPI.ListJobCommit(context.Background(), jobId).Execute()
 	if err != nil {

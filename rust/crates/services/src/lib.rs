@@ -74,7 +74,8 @@ pub use getters::*;
 pub use jobs::*;
 pub use token::*;
 pub use util::{
-    get_duration, get_duration_rfc3339, go_duration_text, go_zero_time, is_empty_or_blank, map,
-    parse_api_time, path_escape, rand_string_bytes, to_iso8601, to_iso8601_time, to_iso8601_value,
+    decode_go_response, get_duration, get_duration_rfc3339, go_duration_text, go_zero_time,
+    is_empty_or_blank, map, parse_api_time, path_escape, rand_string_bytes, to_iso8601,
+    to_iso8601_time, to_iso8601_value,
 };
 pub use watch::*;

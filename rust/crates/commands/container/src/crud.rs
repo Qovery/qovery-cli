@@ -262,7 +262,7 @@ fn run_create(ctx: &Ctx) {
 
 /// The `ContainerRequest` of `container update`, built from the `ContainerResponse` like the Go code
 /// (unset optional fields omitted, like the Go client).
-fn update_request(c: &Value, image_name: &str, tag: &str) -> Value {
+pub fn update_request(c: &Value, image_name: &str, tag: &str) -> Value {
     let get = |k: &str| c.get(k).filter(|v| !v.is_null());
     let int = |k: &str| json!(c.get(k).and_then(|v| v.as_i64()).unwrap_or(0));
     let mut req = Map::new();

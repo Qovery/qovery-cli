@@ -11,6 +11,8 @@ mod crud;
 mod domain;
 mod env;
 
+pub use crud::update_request;
+
 use qovery_api::Client;
 use qovery_api::models::Container;
 use qovery_cobra::{Command, Ctx, Flag};
@@ -81,7 +83,7 @@ pub(crate) fn container_not_found(name: &str) -> ! {
 }
 
 /// List the containers of the environment and find `name` (`utils.FindByContainerName`), exit 1 when missing.
-pub(crate) fn find_container_or_exit(client: &Client, env_id: &str, name: &str) -> Container {
+pub fn find_container_or_exit(client: &Client, env_id: &str, name: &str) -> Container {
     let containers = list_containers(client, env_id);
     match qovery_core::find::find_by_name(&containers, name) {
         Some(c) => c.clone(),
