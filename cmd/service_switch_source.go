@@ -87,14 +87,12 @@ func validateSwitchSourceFlags(cmd *cobra.Command) error {
 		return fmt.Errorf("use either the image flags (--image-registry, --image-name, --image-tag) or the Git flags (--git-repository, --git-branch, --git-root-path, --dockerfile-path, --git-provider, --git-token-id), not both")
 	case imageFlags == 0 && gitFlags == 0:
 		return fmt.Errorf("give the new source: --image-registry, --image-name and --image-tag, or --git-repository")
-	case imageFlags > 0 && imageFlags < len(switchSourceImageFlags):
+	case imageFlags > 0 && (switchSourceImageRegistry == "" || switchSourceImageName == "" || switchSourceImageTag == ""):
 		return fmt.Errorf("--image-registry, --image-name and --image-tag are all required to switch to an image")
-	case gitFlags > 0 && !cmd.Flags().Changed("git-repository"):
+	case gitFlags > 0 && switchSourceGitRepository == "":
 		return fmt.Errorf("--git-repository is required to switch to Git")
 	case switchSourceGitProvider != "" && !qovery.GitProviderEnum(switchSourceGitProvider).IsValid():
 		return fmt.Errorf("--git-provider must be GITHUB, GITLAB or BITBUCKET")
-	case gitFlags > 0 && switchSourceGitProvider == "" && providerFromHost(switchSourceGitRepository) == "":
-		return fmt.Errorf("cannot tell the Git provider of %s: pass --git-provider GITHUB, GITLAB or BITBUCKET", switchSourceGitRepository)
 	case watchFlag && !switchSourceDeploy:
 		return fmt.Errorf("--watch only applies with --deploy")
 	}
@@ -131,7 +129,8 @@ func newSwitchedSource(client *qovery.APIClient, organizationId string, storedPr
 		return switchedSource{registry: registry, imageName: switchSourceImageName, tag: switchSourceImageTag}
 	}
 
-	provider, token := switchedGitProvider(switchSourceGitRepository, switchSourceGitProvider, switchSourceGitTokenId, storedProvider, storedToken)
+	provider, token, err := switchedGitProvider(switchSourceGitRepository, switchSourceGitProvider, switchSourceGitTokenId, storedProvider, storedToken)
+	checkError(err)
 	git := &qovery.ContainerGitRepositorySourceRequest{
 		Url:            switchSourceGitRepository,
 		RootPath:       &switchSourceGitRootPath,
@@ -145,15 +144,19 @@ func newSwitchedSource(client *qovery.APIClient, organizationId string, storedPr
 	return switchedSource{git: git}
 }
 
-// switchedGitProvider is --git-provider, else the stored provider of a service already on Git, else the provider of
-// the repository host. The stored Git token is kept for the stored provider; --git-token-id replaces it.
-func switchedGitProvider(repositoryUrl string, flagProvider string, flagTokenId string, storedProvider *qovery.GitProviderEnum, storedToken qovery.NullableString) (qovery.GitProviderEnum, qovery.NullableString) {
-	provider := providerFromHost(repositoryUrl)
-	switch {
-	case flagProvider != "":
-		provider = qovery.GitProviderEnum(flagProvider)
-	case storedProvider != nil:
+// switchedGitProvider is --git-provider, else the provider of a github.com, gitlab.com or bitbucket.org repository,
+// else the stored provider of a service already on Git. The stored Git token is kept while the provider stays;
+// --git-token-id replaces it.
+func switchedGitProvider(repositoryUrl string, flagProvider string, flagTokenId string, storedProvider *qovery.GitProviderEnum, storedToken qovery.NullableString) (qovery.GitProviderEnum, qovery.NullableString, error) {
+	provider := qovery.GitProviderEnum(flagProvider)
+	if provider == "" {
+		provider = providerFromHost(repositoryUrl)
+	}
+	if provider == "" && storedProvider != nil {
 		provider = *storedProvider
+	}
+	if provider == "" {
+		return "", qovery.NullableString{}, fmt.Errorf("cannot tell the Git provider of %s: pass --git-provider GITHUB, GITLAB or BITBUCKET", repositoryUrl)
 	}
 
 	var token qovery.NullableString
@@ -163,7 +166,7 @@ func switchedGitProvider(repositoryUrl string, flagProvider string, flagTokenId 
 	if flagTokenId != "" {
 		token = *qovery.NewNullableString(&flagTokenId)
 	}
-	return provider, token
+	return provider, token, nil
 }
 
 func providerFromHost(repositoryUrl string) qovery.GitProviderEnum {

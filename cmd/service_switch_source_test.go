@@ -75,8 +75,10 @@ func TestServiceSwitchSourceRefusesInvalidFlags(t *testing.T) {
 			"--git-repository is required to switch to Git"},
 		{"unknown Git provider", map[string]string{"application": "web", "git-repository": "https://github.com/acme/web", "git-provider": "GITEA"},
 			"--git-provider must be GITHUB, GITLAB or BITBUCKET"},
-		{"unknown Git host", map[string]string{"application": "web", "git-repository": "https://git.acme.dev/acme/web"},
-			"cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider GITHUB, GITLAB or BITBUCKET"},
+		{"empty image tag", map[string]string{"container": "api", "image-registry": "docker-hub", "image-name": "acme/api", "image-tag": ""},
+			"--image-registry, --image-name and --image-tag are all required to switch to an image"},
+		{"empty Git repository", map[string]string{"application": "web", "git-repository": "", "git-provider": "GITHUB"},
+			"--git-repository is required to switch to Git"},
 		{"watch without deploy", map[string]string{"lifecycle": "migrate", "git-repository": "https://github.com/acme/web", "watch": "true"},
 			"--watch only applies with --deploy"},
 	}
@@ -98,6 +100,7 @@ func TestServiceSwitchSourceAcceptsOneServiceAndOneSource(t *testing.T) {
 		"image":               {"application": "web", "image-registry": "docker-hub", "image-name": "acme/web", "image-tag": "1.4.2"},
 		"Git":                 {"container": "api", "git-repository": "https://github.com/acme/api", "deploy": "true", "watch": "true"},
 		"Git on another host": {"cronjob": "nightly", "git-repository": "https://git.acme.dev/acme/jobs", "git-provider": "GITLAB", "git-token-id": "token-2"},
+		"custom host without provider, read from the service later": {"application": "web", "git-repository": "https://git.acme.dev/acme/web"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for flag, value := range flags {
@@ -213,18 +216,29 @@ func TestServiceSwitchSourceGitProvider(t *testing.T) {
 		{"image service to GitHub", "https://github.com/acme/web", "", "", nil, qovery.GITPROVIDERENUM_GITHUB, nil},
 		{"image service to Bitbucket", "https://bitbucket.org/acme/web.git", "", "", nil, qovery.GITPROVIDERENUM_BITBUCKET, nil},
 		{"image service with provider and token flags", "https://git.acme.dev/acme/web", "GITLAB", "token-2", nil, gitlab, qovery.PtrString("token-2")},
-		{"Git service keeps its provider and token", "https://github.com/acme/web", "", "", &gitlab, gitlab, qovery.PtrString("token-1")},
-		{"Git service with another provider flag drops its token", "https://github.com/acme/web", "GITHUB", "", &gitlab, qovery.GITPROVIDERENUM_GITHUB, nil},
-		{"Git service with a token flag", "https://gitlab.com/acme/web", "", "token-2", &gitlab, gitlab, qovery.PtrString("token-2")},
+		{"GitLab service to a github.com repository drops its token", "https://github.com/acme/web", "", "", &gitlab, qovery.GITPROVIDERENUM_GITHUB, nil},
+		{"GitLab service to a gitlab.com repository keeps its token", "https://gitlab.com/acme/web", "", "", &gitlab, gitlab, qovery.PtrString("token-1")},
+		{"Git service on a custom host keeps its provider and token", "https://git.acme.dev/acme/web", "", "", &gitlab, gitlab, qovery.PtrString("token-1")},
+		{"--git-provider wins over the host", "https://github.com/acme/web", "GITLAB", "", &gitlab, gitlab, qovery.PtrString("token-1")},
+		{"--git-token-id replaces the stored token", "https://gitlab.com/acme/web", "", "token-2", &gitlab, gitlab, qovery.PtrString("token-2")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			provider, token := switchedGitProvider(c.url, c.flagProvider, c.flagTokenId, c.storedProvider, storedToken)
+			provider, token, err := switchedGitProvider(c.url, c.flagProvider, c.flagTokenId, c.storedProvider, storedToken)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if provider != c.expectedProvider || (token.Get() == nil) != (c.expectedToken == nil) ||
 				(c.expectedToken != nil && *token.Get() != *c.expectedToken) {
 				t.Fatalf("expected %s with token %v, got %s with token %v", c.expectedProvider, c.expectedToken, provider, token.Get())
 			}
 		})
+	}
+
+	_, _, err := switchedGitProvider("https://git.acme.dev/acme/web", "", "", nil, qovery.NullableString{})
+	expected := "cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider GITHUB, GITLAB or BITBUCKET"
+	if err == nil || err.Error() != expected {
+		t.Fatalf("expected %q for an image service on a custom host, got %v", expected, err)
 	}
 }
 

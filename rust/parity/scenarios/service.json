@@ -2368,7 +2368,7 @@
    }
   },
   {
-   "name": "switch-source unknown git host",
+   "name": "switch-source image application to a custom host",
    "args": [
     "service",
     "switch-source",
@@ -2377,9 +2377,196 @@
     "--git-repository",
     "https://git.acme.dev/acme/web"
    ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    }
+   ],
    "expect": {
     "exit": 1,
     "stdout_contains": "cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider",
+    "requests": [
+     "GET /environment/env-1/application"
+    ]
+   }
+  },
+  {
+   "name": "switch-source git application to a custom host keeps its provider",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://git.acme.dev/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "me",
+         "url": "https://github.com/me/app.git",
+         "name": "me/app",
+         "branch": "main",
+         "root_path": "/",
+         "deployed_commit_id": "abc123",
+         "has_access": true,
+         "git_token_id": "token-1"
+        },
+        "build_mode": "DOCKER",
+        "dockerfile_path": "Dockerfile",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source empty image tag",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--image-registry",
+    "reg-1",
+    "--image-name",
+    "nginx",
+    "--image-tag",
+    ""
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--image-registry, --image-name and --image-tag are all required to switch to an image",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source empty git repository",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "",
+    "--git-provider",
+    "GITHUB"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--git-repository is required to switch to Git",
     "requests": []
    }
   },
@@ -2672,7 +2859,7 @@
    ]
   },
   {
-   "name": "switch-source git application keeps provider and token",
+   "name": "switch-source github application to gitlab.com drops its token",
    "args": [
     "service",
     "switch-source",
@@ -3862,11 +4049,11 @@
       "id": "cont-1",
       "created_at": "2024-05-01T10:00:00.123456Z",
       "updated_at": "2024-06-02T11:30:00Z",
-      "image_name": "nginx",
-      "tag": "1.25",
+      "image_name": "acme/web",
+      "tag": "1.4.2",
       "registry": {
-       "id": "reg-1",
-       "name": "Docker Hub",
+       "id": "reg-2",
+       "name": "docker-hub",
        "url": "https://docker.io",
        "kind": "DOCKER_HUB"
       },

@@ -151,7 +151,8 @@ COMMITS = [route("GET", "/%s/commit" % p, {"results": [{"created_at": TS, "git_c
            for p in ("application/app-1", "container/cont-1", "job/life-1")]
 PUT_APP = route("PUT", "/application/app-1", APP)
 PUT_IMAGE_APP = route("PUT", "/application/app-1", dict(IMAGE_APP, auto_deploy=False, source={"image": {"image_name": "acme/web", "tag": "1.4.2", "registry": {"id": "reg-2", "name": "docker-hub", "url": "https://docker.io", "kind": "DOCKER_HUB"}}}))
-PUT_CONTAINER = route("PUT", "/container/cont-1", CONTAINER)
+PUT_CONTAINER = route("PUT", "/container/cont-1", dict(CONTAINER, image_name="acme/web", tag="1.4.2",
+                                                        registry={"id": "reg-2", "name": "docker-hub", "url": "https://docker.io", "kind": "DOCKER_HUB"}))
 PUT_GIT_CONTAINER = route("PUT", "/container/cont-1", dict(CONTAINER, source=GIT_SOURCE))
 PUT_CRON = route("PUT", "/job/cron-1", CRON)
 PUT_LIFECYCLE = route("PUT", "/job/life-1", dict(LIFECYCLE, source={"docker": dict(GIT_SOURCE["git_repository"] and {"git_repository": GIT_SOURCE["git_repository"]}, dockerfile_path="Dockerfile")}))
@@ -170,15 +171,22 @@ c("switch-source incomplete image", S + ["--container", "my-container", "--image
 c("switch-source git flag without repository", S + ["--cronjob", "my-cron", "--git-branch", "main"], expect=refused("--git-repository is required to switch to Git"))
 c("switch-source bad git provider", S + ["--application", "my-app", "--git-repository", "https://github.com/acme/web", "--git-provider", "gitea"],
   expect=refused("--git-provider must be GITHUB, GITLAB or BITBUCKET"))
-c("switch-source unknown git host", S + ["--application", "my-app", "--git-repository", "https://git.acme.dev/acme/web"],
-  expect=refused("cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider"))
+c("switch-source image application to a custom host", S + ["--application", "my-app", "--git-repository", "https://git.acme.dev/acme/web"],
+  fixtures=[IMAGE_APPS], expect={"exit": 1, "stdout_contains": "cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider",
+                                 "requests": ["GET /environment/env-1/application"]})
+c("switch-source git application to a custom host keeps its provider", S + ["--application", "my-app", "--git-repository", "https://git.acme.dev/acme/web"],
+  fixtures=[TOKEN_APPS, PUT_APP])
+c("switch-source empty image tag", S + ["--container", "my-container", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", ""],
+  expect=refused("--image-registry, --image-name and --image-tag are all required to switch to an image"))
+c("switch-source empty git repository", S + ["--application", "my-app", "--git-repository", "", "--git-provider", "GITHUB"],
+  expect=refused("--git-repository is required to switch to Git"))
 c("switch-source watch without deploy", S + ["--lifecycle", "my-lifecycle"] + IMAGE + ["-w"], expect=refused("--watch only applies with --deploy"))
 c("switch-source application to image", S + ["--application", "my-app"] + IMAGE, fixtures=[REGISTRIES, PUT_IMAGE_APP])
 c("switch-source application to image registry id", S + ["--application", "my-app", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", "1.27"],
   fixtures=[REGISTRIES, PUT_IMAGE_APP])
 c("switch-source image application to git", S + ["--application", "my-app", "--git-repository", "https://github.com/acme/web", "--git-branch", "main"],
   fixtures=[IMAGE_APPS, PUT_APP])
-c("switch-source git application keeps provider and token", S + ["--application", "my-app", "--git-repository", "https://gitlab.com/acme/web"],
+c("switch-source github application to gitlab.com drops its token", S + ["--application", "my-app", "--git-repository", "https://gitlab.com/acme/web"],
   fixtures=[TOKEN_APPS, PUT_APP])
 c("switch-source container to git", S + ["--container", "my-container", "--git-repository", "https://gitlab.com/acme/api",
   "--git-root-path", "/api", "--dockerfile-path", "docker/Dockerfile"], fixtures=[PUT_GIT_CONTAINER])

@@ -105,21 +105,17 @@ fn validate(ctx: &Ctx) -> Result<(), String> {
         Err("use either the image flags (--image-registry, --image-name, --image-tag) or the Git flags (--git-repository, --git-branch, --git-root-path, --dockerfile-path, --git-provider, --git-token-id), not both".into())
     } else if image_flags == 0 && git_flags == 0 {
         Err("give the new source: --image-registry, --image-name and --image-tag, or --git-repository".into())
-    } else if image_flags > 0 && image_flags < IMAGE_FLAGS.len() {
+    } else if image_flags > 0 && IMAGE_FLAGS.iter().any(|f| ctx.string(f).is_empty()) {
         Err(
             "--image-registry, --image-name and --image-tag are all required to switch to an image"
                 .into(),
         )
-    } else if git_flags > 0 && !ctx.changed("git-repository") {
+    } else if git_flags > 0 && repository.is_empty() {
         Err("--git-repository is required to switch to Git".into())
     } else if !provider.is_empty()
         && !matches!(provider.as_str(), "GITHUB" | "GITLAB" | "BITBUCKET")
     {
         Err("--git-provider must be GITHUB, GITLAB or BITBUCKET".into())
-    } else if git_flags > 0 && provider.is_empty() && provider_from_host(&repository).is_empty() {
-        Err(format!(
-            "cannot tell the Git provider of {repository}: pass --git-provider GITHUB, GITLAB or BITBUCKET"
-        ))
     } else if ctx.bool("watch") && !ctx.bool("deploy") {
         Err("--watch only applies with --deploy".into())
     } else {
@@ -140,24 +136,32 @@ fn provider_from_host(repository_url: &str) -> &'static str {
     }
 }
 
-/// `switchedGitProvider(...)`: --git-provider, else the stored provider of a service already on Git, else the
-/// provider of the host. The stored token (`Some(None)` for a `null` one) is kept for the stored provider.
+/// `switchedGitProvider(...)`: --git-provider, else the provider of a github.com, gitlab.com or bitbucket.org
+/// repository, else the stored provider of a service already on Git. The stored token (`Some(None)` for a `null`
+/// one) is kept while the provider stays; --git-token-id replaces it.
 fn switched_git_provider(
     repository_url: &str,
     flag_provider: &str,
     flag_token_id: &str,
     stored: Option<&Value>,
-) -> (String, Option<Option<String>>) {
+) -> Result<(String, Option<Option<String>>), String> {
     let stored_provider = stored.map(|git| {
         git.get("provider")
             .and_then(Value::as_str)
             .unwrap_or_default()
     });
-    let provider = match (flag_provider, stored_provider) {
-        ("", Some(stored_provider)) => stored_provider.to_string(),
-        ("", None) => provider_from_host(repository_url).to_string(),
-        (flag_provider, _) => flag_provider.to_string(),
-    };
+    let mut provider = flag_provider.to_string();
+    if provider.is_empty() {
+        provider = provider_from_host(repository_url).to_string();
+    }
+    if provider.is_empty() {
+        provider = stored_provider.unwrap_or_default().to_string();
+    }
+    if provider.is_empty() {
+        return Err(format!(
+            "cannot tell the Git provider of {repository_url}: pass --git-provider GITHUB, GITLAB or BITBUCKET"
+        ));
+    }
 
     let mut token = None;
     if stored_provider == Some(provider.as_str()) {
@@ -168,7 +172,7 @@ fn switched_git_provider(
     if !flag_token_id.is_empty() {
         token = Some(Some(flag_token_id.to_string()));
     }
-    (provider, token)
+    Ok((provider, token))
 }
 
 /// `switchedSource`: the image (`registry`, `image_name`, `tag`) or the Git repository (`git`) of the service.
@@ -450,12 +454,12 @@ impl Target<'_> {
             };
         }
 
-        let (provider, token) = switched_git_provider(
+        let (provider, token) = check_error(switched_git_provider(
             &repository,
             &self.ctx.string("git-provider"),
             &self.ctx.string("git-token-id"),
             stored_git,
-        );
+        ));
         let mut git = Map::new();
         git.insert("url".into(), json!(repository));
         let branch = self.ctx.string("git-branch");
@@ -765,31 +769,40 @@ mod tests {
     #[test]
     fn git_provider_and_token_like_go() {
         let gitlab = stored_git("GITLAB");
+        let ok = |p: &str, t: Option<Option<String>>| Ok((p.to_string(), t));
         let token = |t: &str| Some(Some(t.to_string()));
         assert_eq!(
             switched_git_provider("https://github.com/a/b", "", "", None),
-            ("GITHUB".into(), None)
+            ok("GITHUB", None)
         );
         assert_eq!(
             switched_git_provider("https://git.acme.dev/a/b", "GITLAB", "token-2", None),
-            ("GITLAB".into(), token("token-2"))
+            ok("GITLAB", token("token-2"))
         );
         assert_eq!(
             switched_git_provider("https://github.com/a/b", "", "", Some(&gitlab)),
-            ("GITLAB".into(), token("token-1"))
+            ok("GITHUB", None)
         );
         assert_eq!(
-            switched_git_provider("https://github.com/a/b", "GITHUB", "", Some(&gitlab)),
-            ("GITHUB".into(), None)
+            switched_git_provider("https://git.acme.dev/a/b", "", "", Some(&gitlab)),
+            ok("GITLAB", token("token-1"))
+        );
+        assert_eq!(
+            switched_git_provider("https://github.com/a/b", "GITLAB", "", Some(&gitlab)),
+            ok("GITLAB", token("token-1"))
         );
         assert_eq!(
             switched_git_provider(
-                "https://github.com/a/b",
+                "https://gitlab.com/a/b",
                 "",
                 "",
                 Some(&json!({"provider": "GITLAB", "git_token_id": null}))
             ),
-            ("GITLAB".into(), Some(None))
+            ok("GITLAB", Some(None))
+        );
+        assert_eq!(
+            switched_git_provider("https://git.acme.dev/a/b", "", "", None),
+            Err("cannot tell the Git provider of https://git.acme.dev/a/b: pass --git-provider GITHUB, GITLAB or BITBUCKET".to_string())
         );
     }
 
