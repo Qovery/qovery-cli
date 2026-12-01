@@ -1517,9 +1517,10 @@ func GetDeploymentStageId(client *qovery.APIClient, serviceId string) string {
 	return sourceDeploymentStage.Id
 }
 
-// DeployApplications sends an application without Git repository without commit: check commitId with
-// CheckApplicationsCommitId first.
-func DeployApplications(client *qovery.APIClient, envId string, applicationList []*qovery.Application, commitId string) error {
+// DeployApplications sends an application without Git repository without commit, at tag when set: check
+// commitId with CheckApplicationsCommitId and tag with CheckApplicationsImageTag first. With a tag, the error carries the
+// API detail; without a tag, the error is the bare status.
+func DeployApplications(client *qovery.APIClient, envId string, applicationList []*qovery.Application, commitId string, tag string) error {
 	if len(applicationList) == 0 {
 		return nil
 	}
@@ -1528,8 +1529,13 @@ func DeployApplications(client *qovery.APIClient, envId string, applicationList 
 
 	for _, application := range applicationList {
 		if application.GitRepository == nil {
+			var imageTag *string
+			if tag != "" {
+				imageTag = &tag
+			}
 			applicationsToDeploy = append(applicationsToDeploy, qovery.DeployAllRequestApplicationsInner{
 				ApplicationId: application.Id,
+				ImageTag:      imageTag,
 			})
 			continue
 		}
@@ -1558,6 +1564,10 @@ func DeployApplications(client *qovery.APIClient, envId string, applicationList 
 		Databases:    nil,
 		Containers:   nil,
 		Jobs:         nil,
+	}
+
+	if tag != "" {
+		return withAPIErrorDetail(deployAllServices(client, envId, req))
 	}
 
 	return deployAllServices(client, envId, req)
@@ -1646,6 +1656,22 @@ func CustomDomainError(res *http.Response, err error) error {
 	}
 
 	return err
+}
+
+// CheckApplicationsImageTag rejects an image tag when an application has a Git repository: Qovery builds its image.
+func CheckApplicationsImageTag(applicationList []*qovery.Application, tag string) error {
+	if tag == "" {
+		return nil
+	}
+
+	for _, application := range applicationList {
+		if application.GitRepository != nil {
+			return fmt.Errorf("application %s is built from a Git repository, not an image: --tag only applies to applications that run an image",
+				application.Name)
+		}
+	}
+
+	return nil
 }
 
 // CheckContainerImageTag rejects an image tag for a Git container: Qovery builds its image from a commit.

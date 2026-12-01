@@ -14,8 +14,9 @@ use qovery_log::gofmt::{go_json, time_string_from_rfc3339};
 use qovery_log::pterm::FG_BLUE;
 use qovery_services::{
     RebootServicesRequest, application_ids, cancel_service_deployment,
-    check_applications_commit_id, convert_autoscaling_response_to_request, deploy_applications,
-    go_healthcheck, is_latest_commit_keyword, new_services_watch, path_escape, reboot_services,
+    check_applications_commit_id, check_applications_image_tag,
+    convert_autoscaling_response_to_request, deploy_applications, go_healthcheck,
+    is_latest_commit_keyword, new_services_watch, path_escape, reboot_services,
     resolve_latest_application_commit, state,
 };
 use serde_json::{Map, Value, json};
@@ -156,27 +157,48 @@ pub(crate) fn deploy() -> Command {
         .flag(application_flag())
         .flag(Flag::string("applications", APPLICATIONS_USAGE))
         .flag(Flag::string("commit-id", COMMIT_ID_LATEST_USAGE).short('c'))
+        .flag(
+            Flag::string(
+                "tag",
+                "Application Image Tag (applications that run an image only)",
+            )
+            .short('t'),
+        )
         .flag(Flag::bool("watch", WATCH_USAGE).short('w'))
         .run(run_deploy)
 }
 
+/// `validateApplicationDeployVersion(tag, commitId)`.
+fn validate_application_deploy_version(tag: &str, commit_id: &str) -> Result<(), String> {
+    if !tag.is_empty() && !commit_id.is_empty() {
+        return Err("use either --tag or --commit-id, not both".to_string());
+    }
+    Ok(())
+}
+
 fn run_deploy(ctx: &Ctx) {
-    let (client, env_id, list, names) = multi_services_start(ctx);
+    telemetry::capture(ctx);
+    let (tag, commit_id) = (ctx.string("tag"), ctx.string("commit-id"));
+    check_error(validate_application_deploy_version(&tag, &commit_id));
+    let client = client::get_client_or_exit();
+    let name = ctx.string("application");
+    let names = ctx.string("applications");
+    validate_application_arguments(&name, &names);
+    let env_id = resources::environment_id_from_flags_or_exit(&client, ctx);
+    let list = build_application_list(&client, &env_id, &name, &names);
     check_error(check_applications_commit_id(
         &list,
-        &ctx.string("commit-id"),
+        &commit_id,
         "--commit-id",
     ));
+    check_error(check_applications_image_tag(&list, &tag));
     let watch = new_services_watch(&client, &env_id, application_ids(&list), ctx.bool("watch"));
     check_error(deploy_applications(
-        &client,
-        &env_id,
-        &list,
-        &ctx.string("commit-id"),
+        &client, &env_id, &list, &commit_id, &tag,
     ));
     qovery_log::println(format!(
         "Request to deploy application(s) {} has been queued..",
-        FG_BLUE.sprint(names)
+        FG_BLUE.sprint(format!("{name}{names}"))
     ));
     watch.wait(state::DEPLOYED);
 }

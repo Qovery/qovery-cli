@@ -336,6 +336,7 @@ fn run_deploy(ctx: &Ctx) {
                 .push(DeployAllRequestApplication {
                     application_id: id.clone(),
                     git_commit_id: None,
+                    ..Default::default()
                 });
             qovery_log::println(format!(
                 "Request to deploy application {id} has been queued.."
@@ -462,6 +463,7 @@ fn get_deployment_request_for_multiple_services(
                 .push(DeployAllRequestApplication {
                     application_id: app.id.clone(),
                     git_commit_id: version,
+                    ..Default::default()
                 });
         }
     }
