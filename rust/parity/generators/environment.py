@@ -239,6 +239,9 @@ case("clone payment required", [E, "clone", "-n", "new-env"], fixtures=[err("POS
 case("clone payment required without problem", [E, "clone", "-n", "new-env"],
      fixtures=[err("POST", "/environment/env-1/clone", 402, {"message": "plan limit"})],
      expect={"exit": 1, "stdout_contains": "no value given for required property title"})
+case("clone payment required with a non-string title", [E, "clone", "-n", "new-env"],
+     fixtures=[err("POST", "/environment/env-1/clone", 402, {"title": 402, "detail": "Your plan allows 2 environments."})],
+     expect={"exit": 1, "stdout_contains": "cannot unmarshal number into Go struct field _PaymentRequiredProblemResponse.title of type string"})
 case("clone missing --new-environment-name", [E, "clone"])
 case("clone unknown environment", [E, "clone", "-n", "x", "-e", "nope"])
 

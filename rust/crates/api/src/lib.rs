@@ -200,12 +200,12 @@ fn payment_required_message(res: &Response) -> String {
         if let Err(e) = qovery_log::gojson::go_json_check_valid(&res.body) {
             return e;
         }
-        let problem: Value = serde_json::from_slice(&res.body).unwrap_or(Value::Null);
-        if let Some(missing) = ["title", "detail"]
-            .iter()
-            .find(|k| problem.get(**k).is_none())
-        {
-            return format!("no value given for required property {missing}");
+        let problem: Value = match serde_json::from_slice(&res.body) {
+            Ok(v) => v,
+            Err(e) => return e.to_string(),
+        };
+        if let Err(e) = check_payment_required_problem(&problem) {
+            return e;
         }
         problem
     };
@@ -218,6 +218,60 @@ fn payment_required_message(res: &Response) -> String {
     )
     .trim()
     .to_string()
+}
+
+/// The scalar fields of the Go `PaymentRequiredProblemResponse` and their Go types.
+const PAYMENT_REQUIRED_FIELDS: [(&str, &str); 11] = [
+    ("type", "string"),
+    ("title", "string"),
+    ("status", "int32"),
+    ("detail", "string"),
+    ("instance", "string"),
+    ("message", "string"),
+    ("sku", "string"),
+    ("action", "string"),
+    ("used", "int32"),
+    ("requested", "int32"),
+    ("upgrade_url", "string"),
+];
+
+/// The Go decoding of the problem: into a map first (a non-object fails, `null` has no required property), then
+/// into the typed struct (a field of another JSON type fails). With several such fields, Go names the first one in
+/// the body; this checks them in the struct order.
+fn check_payment_required_problem(problem: &Value) -> Result<(), String> {
+    let kind = |v: &Value| match v {
+        Value::Array(_) => "array",
+        Value::String(_) => "string",
+        Value::Number(_) => "number",
+        Value::Bool(_) => "bool",
+        Value::Object(_) => "object",
+        Value::Null => "null",
+    };
+    if !problem.is_object() && !problem.is_null() {
+        return Err(format!(
+            "json: cannot unmarshal {} into Go value of type map[string]interface {{}}",
+            kind(problem)
+        ));
+    }
+    if let Some(missing) = ["title", "detail"]
+        .iter()
+        .find(|k| problem.get(**k).is_none())
+    {
+        return Err(format!("no value given for required property {missing}"));
+    }
+    for (field, go_type) in PAYMENT_REQUIRED_FIELDS {
+        let Some(value) = problem.get(field).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        if (go_type == "string" && !value.is_string()) || (go_type == "int32" && !value.is_number())
+        {
+            return Err(format!(
+                "json: cannot unmarshal {} into Go struct field _PaymentRequiredProblemResponse.{field} of type {go_type}",
+                kind(value)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Qovery API client.
@@ -764,6 +818,30 @@ mod tests {
             payment_required_message(&response_402("text/plain", "x")),
             "undefined response type"
         );
+        for (body, expected) in [
+            (
+                r#"{"title":5,"detail":"x"}"#,
+                "json: cannot unmarshal number into Go struct field _PaymentRequiredProblemResponse.title of type string",
+            ),
+            (
+                r#"{"title":"T","detail":["x"]}"#,
+                "json: cannot unmarshal array into Go struct field _PaymentRequiredProblemResponse.detail of type string",
+            ),
+            (
+                r#"{"title":"T","detail":"D","status":"402"}"#,
+                "json: cannot unmarshal string into Go struct field _PaymentRequiredProblemResponse.status of type int32",
+            ),
+            (
+                "[1]",
+                "json: cannot unmarshal array into Go value of type map[string]interface {}",
+            ),
+            ("null", "no value given for required property title"),
+        ] {
+            assert_eq!(
+                payment_required_message(&response_402("application/json", body)),
+                expected
+            );
+        }
         assert_eq!(
             payment_required_message(&response_402("application/json", "")),
             "402 Payment Required  ()"
