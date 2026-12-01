@@ -233,6 +233,12 @@ case("clone type development", [E, "clone", "-n", "new-env", "-t", "development"
 case("clone unknown target project", [E, "clone", "-n", "new-env", "--target-project", "nope"])
 case("clone clusters api error", [E, "clone", "-n", "new-env", "--cluster", "x"], fixtures=[err("GET", "/organization/org-1/cluster")])
 case("clone api error", [E, "clone", "-n", "new-env"], fixtures=[err("POST", "/environment/env-1/clone", 400, {"message": "name already used"})])
+case("clone payment required", [E, "clone", "-n", "new-env"], fixtures=[err("POST", "/environment/env-1/clone", 402,
+     {"type": "https://qovery.com/problems/payment-required", "title": "Payment Required", "status": 402, "detail": "Your plan allows 2 environments."})],
+     expect={"exit": 1, "stdout_contains": "402 Payment Required Payment Required (Your plan allows 2 environments.)"})
+case("clone payment required without problem", [E, "clone", "-n", "new-env"],
+     fixtures=[err("POST", "/environment/env-1/clone", 402, {"message": "plan limit"})],
+     expect={"exit": 1, "stdout_contains": "no value given for required property title"})
 case("clone missing --new-environment-name", [E, "clone"])
 case("clone unknown environment", [E, "clone", "-n", "x", "-e", "nope"])
 

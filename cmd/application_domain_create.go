@@ -71,10 +71,10 @@ var applicationDomainCreateCmd = &cobra.Command{
 			UseCdn:              &useCdn,
 		}
 
-		createdDomain, _, err := client.ApplicationCustomDomainAPI.CreateApplicationCustomDomain(context.Background(), application.Id).CustomDomainRequest(req).Execute()
+		createdDomain, res, err := client.ApplicationCustomDomainAPI.CreateApplicationCustomDomain(context.Background(), application.Id).CustomDomainRequest(req).Execute()
 
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnError(utils.CustomDomainError(res, err))
 			os.Exit(1)
 		}
 

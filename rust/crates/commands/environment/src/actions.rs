@@ -158,8 +158,10 @@ fn run_clone(ctx: &Ctx) {
     let path = format!("/environment/{}/clone", path_escape(&env_id));
     if let Err(e) = client.execute(Method::POST, &path, &[], Some(&Value::Object(req))) {
         // print http body error message
-        if e.status.is_some() && !e.message.contains("200") {
-            qovery_log::println_error(format!("status code: {} ; body: {}", e.message, e.body));
+        if let Some(status) = e.status.map(qovery_api::status_line)
+            && !status.contains("200")
+        {
+            qovery_log::println_error(format!("status code: {status} ; body: {}", e.body));
         }
         fail(e);
     }

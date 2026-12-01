@@ -1638,6 +1638,16 @@ func CheckApplicationsCommitId(applicationList []*qovery.Application, commitId s
 	return nil
 }
 
+// CustomDomainError keeps the bare status line of a 400 on a custom domain call, as before the client decoded
+// its problem response into a model it prints as "%!s(*string=...)".
+func CustomDomainError(res *http.Response, err error) error {
+	if err != nil && res != nil && res.StatusCode == http.StatusBadRequest {
+		return errors.New(res.Status)
+	}
+
+	return err
+}
+
 // CheckContainerImageTag rejects an image tag for a Git container: Qovery builds its image from a commit.
 func CheckContainerImageTag(container *qovery.ContainerResponse, tag string) error {
 	repository := GetContainerGitRepository(container)

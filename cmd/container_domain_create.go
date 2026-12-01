@@ -69,10 +69,10 @@ var containerDomainCreateCmd = &cobra.Command{
 			UseCdn:              &useCdn,
 		}
 
-		createdDomain, _, err := client.ContainerCustomDomainAPI.CreateContainerCustomDomain(context.Background(), container.Id).CustomDomainRequest(req).Execute()
+		createdDomain, res, err := client.ContainerCustomDomainAPI.CreateContainerCustomDomain(context.Background(), container.Id).CustomDomainRequest(req).Execute()
 
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnError(utils.CustomDomainError(res, err))
 			os.Exit(1)
 		}
 
