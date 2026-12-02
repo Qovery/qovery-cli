@@ -11,6 +11,8 @@ mod domain;
 mod env;
 mod go_decode;
 
+pub use actions::application_edit_request;
+
 use qovery_api::Client;
 use qovery_api::models::Application;
 use qovery_cobra::{Command, Ctx, Flag};
@@ -72,7 +74,7 @@ pub(crate) fn application_not_found(name: &str) -> ! {
 }
 
 /// `ListApplication` + `utils.FindByApplicationName` + the not found error used by most sub-commands.
-pub(crate) fn find_application_or_exit(client: &Client, env_id: &str, name: &str) -> Application {
+pub fn find_application_or_exit(client: &Client, env_id: &str, name: &str) -> Application {
     let applications = list_applications(client, env_id);
     match find_by_name(&applications, name) {
         Some(a) => a.clone(),

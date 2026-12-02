@@ -164,6 +164,20 @@ case("deploy multi one without git repository", A + ["deploy", "--applications",
 case("deploy multi latest one without git repository", A + ["deploy", "--applications", "other-app,my-app", "-c", "latest"],
      [IMAGE_APPS], expect=refused())
 case("deploy without git repository commit id --watch", A + ["deploy"] + N + ["-c", "abcdef", "--watch"], [IMAGE_APPS], expect=refused())
+def tag_refused(name):
+    """--tag on a Git application: the error, and no request after the application list."""
+    return {"exit": 1, "stdout_contains": "application %s is built from a Git repository, not an image: "
+            "--tag only applies to applications that run an image" % name, "requests": ["GET /environment/env-1/application"]}
+case("deploy tag", A + ["deploy"] + N + ["-t", "1.4.2"], [IMAGE_APPS, SVC_DEPLOY])
+case("deploy tag --tag", A + ["deploy"] + N + ["--tag", "1.4.2"], [IMAGE_APPS, SVC_DEPLOY])
+case("deploy tag and commit id", A + ["deploy"] + N + ["-t", "1.4.2", "-c", "abcdef"],
+     expect={"exit": 1, "stdout_contains": "use either --tag or --commit-id, not both", "requests": []})
+case("deploy tag on git application", A + ["deploy"] + N + ["-t", "1.4.2"], expect=tag_refused("my-app"))
+case("deploy multi tag one git application", A + ["deploy", "--applications", "my-app,other-app", "-t", "1.4.2", "-w"],
+     [IMAGE_APPS], expect=tag_refused("other-app"))
+case("deploy tag api error", A + ["deploy"] + N + ["-t", "9.9"],
+     [IMAGE_APPS, err("POST", "/environment/env-1/service/deploy", 400, {"detail": "image tag 9.9 not found"})],
+     expect={"exit": 1, "stdout_contains": "400 Bad Request: image tag 9.9 not found"})
 case("deploy both flags", A + ["deploy", "-n", "my-app", "--applications", "my-app"])
 case("deploy no flags", A + ["deploy"])
 case("deploy not found", A + ["deploy", "-n", "nope"])

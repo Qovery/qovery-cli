@@ -1,9 +1,11 @@
-//! `qovery service` command. Port of `cmd/service.go`, `cmd/service_list.go` and `cmd/service_deploy.go`.
+//! `qovery service` command. Port of `cmd/service.go`, `cmd/service_list.go`, `cmd/service_deploy.go` and
+//! `cmd/service_switch_source.go`.
 //!
 //! The context helpers of `cmd/service_list.go` live in `qovery_core::resources`.
 
 mod deploy;
 mod list;
+mod switch_source;
 
 use qovery_cobra::{Command, Ctx};
 
@@ -14,6 +16,7 @@ pub fn command() -> Command {
         .run(run_group)
         .subcommand(deploy::command())
         .subcommand(list::command())
+        .subcommand(switch_source::command())
 }
 
 /// Go: `utils.Capture(cmd); if len(args) == 0 { cmd.Help(); os.Exit(0) }`.

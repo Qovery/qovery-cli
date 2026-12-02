@@ -2248,6 +2248,2660 @@
      }
     }
    ]
+  },
+  {
+   "name": "switch-source no service",
+   "args": [
+    "service",
+    "switch-source",
+    "--git-repository",
+    "https://github.com/acme/web"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "name the service to switch with one of --application, --container, --cronjob or --lifecycle",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source two services",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--container",
+    "my-container",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "use only one of --application, --container, --cronjob or --lifecycle",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source image and git flags",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--image-tag",
+    "1",
+    "--git-repository",
+    "https://github.com/acme/web"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "use either the image flags",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source no source",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "give the new source",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source incomplete image",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--image-name",
+    "acme/api"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "are all required to switch to an image",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source git flag without repository",
+   "args": [
+    "service",
+    "switch-source",
+    "--cronjob",
+    "my-cron",
+    "--git-branch",
+    "main"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--git-repository is required to switch to Git",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source bad git provider",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://github.com/acme/web",
+    "--git-provider",
+    "gitea"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--git-provider must be GITHUB, GITLAB or BITBUCKET",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source image application to a custom host",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://git.acme.dev/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "cannot tell the Git provider of https://git.acme.dev/acme/web: pass --git-provider",
+    "requests": [
+     "GET /environment/env-1/application"
+    ]
+   }
+  },
+  {
+   "name": "switch-source git application to a custom host keeps its provider",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://git.acme.dev/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "me",
+         "url": "https://github.com/me/app.git",
+         "name": "me/app",
+         "branch": "main",
+         "root_path": "/",
+         "deployed_commit_id": "abc123",
+         "has_access": true,
+         "git_token_id": "token-1"
+        },
+        "build_mode": "DOCKER",
+        "dockerfile_path": "Dockerfile",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source empty image tag",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--image-registry",
+    "reg-1",
+    "--image-name",
+    "nginx",
+    "--image-tag",
+    ""
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--image-registry, --image-name and --image-tag are all required to switch to an image",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source empty git repository",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "",
+    "--git-provider",
+    "GITHUB"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--git-repository is required to switch to Git",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source watch without deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--lifecycle",
+    "my-lifecycle",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2",
+    "-w"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--watch only applies with --deploy",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source application to image",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "image": {
+        "image_name": "acme/web",
+        "tag": "1.4.2",
+        "registry": {
+         "id": "reg-2",
+         "name": "docker-hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source application to image registry id",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--image-registry",
+    "reg-1",
+    "--image-name",
+    "nginx",
+    "--image-tag",
+    "1.27"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "image": {
+        "image_name": "acme/web",
+        "tag": "1.4.2",
+        "registry": {
+         "id": "reg-2",
+         "name": "docker-hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source image application to git",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://github.com/acme/web",
+    "--git-branch",
+    "main"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source github application to gitlab.com drops its token",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://gitlab.com/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "me",
+         "url": "https://github.com/me/app.git",
+         "name": "me/app",
+         "branch": "main",
+         "root_path": "/",
+         "deployed_commit_id": "abc123",
+         "has_access": true,
+         "git_token_id": "token-1"
+        },
+        "build_mode": "DOCKER",
+        "dockerfile_path": "Dockerfile",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source container to git",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--git-repository",
+    "https://gitlab.com/acme/api",
+    "--git-root-path",
+    "/api",
+    "--dockerfile-path",
+    "docker/Dockerfile"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/container/cont-1",
+     "status": 200,
+     "body": {
+      "id": "cont-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "image_name": "nginx",
+      "tag": "1.25",
+      "registry": {
+       "id": "reg-1",
+       "name": "Docker Hub",
+       "url": "https://docker.io",
+       "kind": "DOCKER_HUB"
+      },
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-container",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "healthchecks": {
+       "checks": []
+      },
+      "auto_preview": false,
+      "icon_uri": "app://qovery-console/container",
+      "service_type": "CONTAINER",
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "git_repository": {
+        "provider": "GITHUB",
+        "owner": "acme",
+        "url": "https://github.com/acme/api",
+        "name": "acme/api",
+        "branch": "main",
+        "dockerfile_path": "Dockerfile"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source git container to image",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "git-container",
+    "--image-registry",
+    "reg-1",
+    "--image-name",
+    "nginx",
+    "--image-tag",
+    "1.27"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/container",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "cont-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "image_name": "nginx",
+        "tag": "1.25",
+        "registry": {
+         "id": "reg-1",
+         "name": "Docker Hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        },
+        "environment": {
+         "id": "env-1"
+        },
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "name": "my-container",
+        "cpu": 250,
+        "memory": 256,
+        "gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "healthchecks": {
+         "checks": []
+        },
+        "auto_preview": false,
+        "icon_uri": "app://qovery-console/container",
+        "service_type": "CONTAINER",
+        "auto_deploy": false,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       },
+       {
+        "id": "cont-g",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "image_name": "qovery-built",
+        "tag": "abc123",
+        "registry": {
+         "id": "reg-1",
+         "name": "Docker Hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        },
+        "environment": {
+         "id": "env-1"
+        },
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "name": "git-container",
+        "cpu": 250,
+        "memory": 256,
+        "gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "healthchecks": {
+         "checks": []
+        },
+        "auto_preview": false,
+        "icon_uri": "app://qovery-console/container",
+        "service_type": "CONTAINER",
+        "auto_deploy": false,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": [],
+        "source": {
+         "git_repository": {
+          "provider": "GITHUB",
+          "owner": "acme",
+          "url": "https://github.com/acme/app.git",
+          "name": "acme/app",
+          "branch": "main",
+          "dockerfile_path": "Dockerfile"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/container/cont-g",
+     "status": 200,
+     "body": {
+      "id": "cont-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "image_name": "nginx",
+      "tag": "1.25",
+      "registry": {
+       "id": "reg-1",
+       "name": "Docker Hub",
+       "url": "https://docker.io",
+       "kind": "DOCKER_HUB"
+      },
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-container",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "healthchecks": {
+       "checks": []
+      },
+      "auto_preview": false,
+      "icon_uri": "app://qovery-console/container",
+      "service_type": "CONTAINER",
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source cronjob to image",
+   "args": [
+    "service",
+    "switch-source",
+    "--cronjob",
+    "my-cron",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/job/cron-1",
+     "status": 200,
+     "body": {
+      "id": "cron-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-cron",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "auto_preview": false,
+      "source": {
+       "docker": {
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "me",
+         "url": "https://github.com/me/job.git",
+         "name": "me/job",
+         "branch": "main",
+         "root_path": "/",
+         "deployed_commit_id": "def456",
+         "has_access": true
+        },
+        "dockerfile_path": "Dockerfile"
+       }
+      },
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/cron-job",
+      "service_type": "JOB",
+      "job_type": "CRON",
+      "schedule": {
+       "cronjob": {
+        "scheduled_at": "0 * * * *",
+        "arguments": [],
+        "timezone": "Etc/UTC"
+       }
+      },
+      "auto_deploy": true,
+      "max_nb_restart": 0,
+      "max_duration_seconds": 300,
+      "port": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source lifecycle to git with provider and token",
+   "args": [
+    "service",
+    "switch-source",
+    "--lifecycle",
+    "my-lifecycle",
+    "--git-repository",
+    "https://git.acme.dev/acme/jobs",
+    "--git-provider",
+    "GITLAB",
+    "--git-token-id",
+    "token-2"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/job/life-1",
+     "status": 200,
+     "body": {
+      "id": "life-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-lifecycle",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "auto_preview": false,
+      "source": {
+       "docker": {
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "acme",
+         "url": "https://github.com/acme/api",
+         "name": "acme/api",
+         "branch": "main",
+         "dockerfile_path": "Dockerfile"
+        },
+        "dockerfile_path": "Dockerfile"
+       }
+      },
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/lifecycle-job",
+      "service_type": "JOB",
+      "job_type": "LIFECYCLE",
+      "schedule": {
+       "on_start": {
+        "arguments": []
+       }
+      },
+      "auto_deploy": false,
+      "max_nb_restart": 0,
+      "max_duration_seconds": 300
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source unknown application",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "nope",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source unknown cronjob",
+   "args": [
+    "service",
+    "switch-source",
+    "--cronjob",
+    "my-lifecycle",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source unknown registry",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--image-registry",
+    "nope",
+    "--image-name",
+    "x",
+    "--image-tag",
+    "1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "container registry nope not found",
+    "requests": [
+     "GET /environment/env-1/application",
+     "GET /organization/org-1/containerRegistry"
+    ]
+   }
+  },
+  {
+   "name": "switch-source registries error",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 500,
+     "body": {
+      "status": 500,
+      "error": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source missing image",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 400,
+     "body": {
+      "status": 400,
+      "detail": "image acme/web:1.4.2 not found"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "400 Bad Request: image acme/web:1.4.2 not found"
+   }
+  },
+  {
+   "name": "switch-source foreign registry",
+   "args": [
+    "service",
+    "switch-source",
+    "--cronjob",
+    "my-cron",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/job/cron-1",
+     "status": 404,
+     "body": {
+      "status": 404,
+      "detail": "container registry not found"
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source application to image deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--deploy",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "image": {
+        "image_name": "acme/web",
+        "tag": "1.4.2",
+        "registry": {
+         "id": "reg-2",
+         "name": "docker-hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        }
+       }
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/environment/env-1/service/deploy",
+     "status": 202,
+     "body": {
+      "id": "env-1",
+      "state": "DEPLOYING",
+      "last_deployment_state": "DEPLOYED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source application to git deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--deploy",
+    "--git-repository",
+    "https://github.com/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": false,
+        "auto_deploy": true,
+        "ports": [],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": []
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/environment/env-1/service/deploy",
+     "status": 202,
+     "body": {
+      "id": "env-1",
+      "state": "DEPLOYING",
+      "last_deployment_state": "DEPLOYED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/application/app-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/container/cont-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/job/life-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source container to git deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--deploy",
+    "--git-repository",
+    "https://github.com/acme/api"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/container/cont-1",
+     "status": 200,
+     "body": {
+      "id": "cont-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "image_name": "nginx",
+      "tag": "1.25",
+      "registry": {
+       "id": "reg-1",
+       "name": "Docker Hub",
+       "url": "https://docker.io",
+       "kind": "DOCKER_HUB"
+      },
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-container",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "healthchecks": {
+       "checks": []
+      },
+      "auto_preview": false,
+      "icon_uri": "app://qovery-console/container",
+      "service_type": "CONTAINER",
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "git_repository": {
+        "provider": "GITHUB",
+        "owner": "acme",
+        "url": "https://github.com/acme/api",
+        "name": "acme/api",
+        "branch": "main",
+        "dockerfile_path": "Dockerfile"
+       }
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/container/cont-1/deploy",
+     "status": 202,
+     "body": {
+      "id": "cont-1",
+      "state": "QUEUED",
+      "service_deployment_status": "UP_TO_DATE",
+      "is_part_last_deployment": true,
+      "status_details": {
+       "action": "DEPLOY",
+       "status": "SUCCESS",
+       "sub_action": "NONE"
+      },
+      "deployment_request_id": null,
+      "deployment_requests_count": 0,
+      "execution_id": "exec-new"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/application/app-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/container/cont-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/job/life-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source container to image deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "my-container",
+    "--deploy",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/container/cont-1",
+     "status": 200,
+     "body": {
+      "id": "cont-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "image_name": "acme/web",
+      "tag": "1.4.2",
+      "registry": {
+       "id": "reg-2",
+       "name": "docker-hub",
+       "url": "https://docker.io",
+       "kind": "DOCKER_HUB"
+      },
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-container",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "healthchecks": {
+       "checks": []
+      },
+      "auto_preview": false,
+      "icon_uri": "app://qovery-console/container",
+      "service_type": "CONTAINER",
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/environment/env-1/service/deploy",
+     "status": 202,
+     "body": {
+      "id": "env-1",
+      "state": "DEPLOYING",
+      "last_deployment_state": "DEPLOYED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source lifecycle to git deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--lifecycle",
+    "my-lifecycle",
+    "--deploy",
+    "--git-repository",
+    "https://github.com/acme/jobs"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/job/life-1",
+     "status": 200,
+     "body": {
+      "id": "life-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-lifecycle",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "auto_preview": false,
+      "source": {
+       "docker": {
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "acme",
+         "url": "https://github.com/acme/api",
+         "name": "acme/api",
+         "branch": "main",
+         "dockerfile_path": "Dockerfile"
+        },
+        "dockerfile_path": "Dockerfile"
+       }
+      },
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/lifecycle-job",
+      "service_type": "JOB",
+      "job_type": "LIFECYCLE",
+      "schedule": {
+       "on_start": {
+        "arguments": []
+       }
+      },
+      "auto_deploy": false,
+      "max_nb_restart": 0,
+      "max_duration_seconds": 300
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/environment/env-1/service/deploy",
+     "status": 202,
+     "body": {
+      "id": "env-1",
+      "state": "DEPLOYING",
+      "last_deployment_state": "DEPLOYED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/application/app-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/container/cont-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/job/life-1/commit",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "created_at": "2024-05-01T10:00:00Z",
+        "git_commit_id": "new999",
+        "tag": "",
+        "message": "m",
+        "author_name": "me"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "switch-source image application to git resets auto_preview",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--git-repository",
+    "https://github.com/acme/web"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/application",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "app-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "name": "my-app",
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/application",
+        "service_type": "APPLICATION",
+        "cpu": 500,
+        "memory": 512,
+        "gpu": 0,
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "auto_preview": true,
+        "auto_deploy": true,
+        "ports": [
+         {
+          "id": "port-1",
+          "name": "p80",
+          "internal_port": 80,
+          "external_port": 443,
+          "publicly_accessible": true,
+          "is_default": true,
+          "protocol": "HTTP",
+          "public_path": "/api",
+          "public_path_rewrite": "/"
+         },
+         {
+          "id": "port-2",
+          "internal_port": 9090,
+          "publicly_accessible": false,
+          "protocol": "GRPC"
+         }
+        ],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": [],
+        "cpu_architecture": "ARM64"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "git_repository": {
+       "provider": "GITHUB",
+       "owner": "me",
+       "url": "https://github.com/me/app.git",
+       "name": "me/app",
+       "branch": "main",
+       "root_path": "/",
+       "deployed_commit_id": "abc123",
+       "has_access": true
+      },
+      "build_mode": "DOCKER",
+      "dockerfile_path": "Dockerfile",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": true,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "switched to Git https://github.com/acme/web",
+    "requests": [
+     "GET /environment/env-1/application",
+     "PUT /application/app-1",
+     "PUT /application/app-1"
+    ]
+   }
+  },
+  {
+   "name": "switch-source git container to image resets auto_deploy",
+   "args": [
+    "service",
+    "switch-source",
+    "--container",
+    "git-container",
+    "--image-registry",
+    "reg-1",
+    "--image-name",
+    "nginx",
+    "--image-tag",
+    "1.27"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/container",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "cont-g",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "image_name": "nginx",
+        "tag": "1.25",
+        "registry": {
+         "id": "reg-1",
+         "name": "Docker Hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        },
+        "environment": {
+         "id": "env-1"
+        },
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "name": "git-container",
+        "cpu": 250,
+        "memory": 256,
+        "gpu": 0,
+        "min_running_instances": 1,
+        "max_running_instances": 1,
+        "healthchecks": {
+         "checks": []
+        },
+        "auto_preview": false,
+        "icon_uri": "app://qovery-console/container",
+        "service_type": "CONTAINER",
+        "auto_deploy": true,
+        "ports": [
+         {
+          "id": "port-1",
+          "name": "p80",
+          "internal_port": 80,
+          "external_port": 443,
+          "publicly_accessible": true,
+          "is_default": true,
+          "protocol": "HTTP",
+          "public_path": "/api",
+          "public_path_rewrite": "/"
+         },
+         {
+          "id": "port-2",
+          "internal_port": 9090,
+          "publicly_accessible": false,
+          "protocol": "GRPC"
+         }
+        ],
+        "arguments": [],
+        "annotations_groups": [],
+        "labels_groups": [],
+        "source": {
+         "git_repository": {
+          "provider": "GITHUB",
+          "owner": "acme",
+          "url": "https://github.com/acme/api",
+          "name": "acme/api",
+          "branch": "main",
+          "dockerfile_path": "Dockerfile"
+         }
+        },
+        "cpu_architecture": "ARM64"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/container/cont-g",
+     "status": 200,
+     "body": {
+      "id": "cont-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "image_name": "nginx",
+      "tag": "1.25",
+      "registry": {
+       "id": "reg-1",
+       "name": "Docker Hub",
+       "url": "https://docker.io",
+       "kind": "DOCKER_HUB"
+      },
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-container",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "healthchecks": {
+       "checks": []
+      },
+      "auto_preview": false,
+      "icon_uri": "app://qovery-console/container",
+      "service_type": "CONTAINER",
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /environment/env-1/container",
+     "GET /organization/org-1/containerRegistry",
+     "PUT /container/cont-g",
+     "PUT /container/cont-g"
+    ]
+   }
+  },
+  {
+   "name": "switch-source cronjob keeps triggers in one edit",
+   "args": [
+    "service",
+    "switch-source",
+    "--cronjob",
+    "my-cron",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/job",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "cron-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "name": "my-cron",
+        "cpu": 250,
+        "memory": 256,
+        "gpu": 0,
+        "auto_preview": false,
+        "source": {
+         "docker": {
+          "git_repository": {
+           "provider": "GITHUB",
+           "owner": "me",
+           "url": "https://github.com/me/job.git",
+           "name": "me/job",
+           "branch": "main",
+           "root_path": "/",
+           "deployed_commit_id": "def456",
+           "has_access": true
+          },
+          "dockerfile_path": "Dockerfile"
+         }
+        },
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/cron-job",
+        "service_type": "JOB",
+        "job_type": "CRON",
+        "schedule": {
+         "cronjob": {
+          "scheduled_at": "0 * * * *",
+          "arguments": [],
+          "timezone": "Etc/UTC"
+         }
+        },
+        "auto_deploy": true,
+        "max_nb_restart": 0,
+        "max_duration_seconds": 300,
+        "port": null,
+        "cpu_architecture": "ARM64"
+       },
+       {
+        "id": "life-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "environment": {
+         "id": "env-1"
+        },
+        "maximum_cpu": 4000,
+        "maximum_memory": 8192,
+        "maximum_gpu": 0,
+        "name": "my-lifecycle",
+        "cpu": 250,
+        "memory": 256,
+        "gpu": 0,
+        "auto_preview": false,
+        "source": {
+         "image": {
+          "image_name": "busybox",
+          "tag": "latest",
+          "registry_id": "reg-1",
+          "registry": {
+           "id": "reg-1",
+           "name": "Docker Hub",
+           "url": "https://docker.io",
+           "kind": "DOCKER_HUB"
+          }
+         }
+        },
+        "healthchecks": {
+         "checks": []
+        },
+        "icon_uri": "app://qovery-console/lifecycle-job",
+        "service_type": "JOB",
+        "job_type": "LIFECYCLE",
+        "schedule": {
+         "on_start": {
+          "arguments": []
+         }
+        },
+        "auto_deploy": false,
+        "max_nb_restart": 0,
+        "max_duration_seconds": 300
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/job/cron-1",
+     "status": 200,
+     "body": {
+      "id": "cron-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "name": "my-cron",
+      "cpu": 250,
+      "memory": 256,
+      "gpu": 0,
+      "auto_preview": false,
+      "source": {
+       "docker": {
+        "git_repository": {
+         "provider": "GITHUB",
+         "owner": "me",
+         "url": "https://github.com/me/job.git",
+         "name": "me/job",
+         "branch": "main",
+         "root_path": "/",
+         "deployed_commit_id": "def456",
+         "has_access": true
+        },
+        "dockerfile_path": "Dockerfile"
+       }
+      },
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/cron-job",
+      "service_type": "JOB",
+      "job_type": "CRON",
+      "schedule": {
+       "cronjob": {
+        "scheduled_at": "0 * * * *",
+        "arguments": [],
+        "timezone": "Etc/UTC"
+       }
+      },
+      "auto_deploy": true,
+      "max_nb_restart": 0,
+      "max_duration_seconds": 300,
+      "port": null
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /environment/env-1/job",
+     "GET /organization/org-1/containerRegistry",
+     "PUT /job/cron-1"
+    ]
+   }
+  },
+  {
+   "name": "switch-source application deploy watch",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--deploy",
+    "-w",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/containerRegistry",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "reg-1",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "Docker Hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       },
+       {
+        "id": "reg-2",
+        "created_at": "2024-05-01T10:00:00Z",
+        "name": "docker-hub",
+        "kind": "DOCKER_HUB",
+        "url": "https://docker.io"
+       }
+      ]
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/application/app-1",
+     "status": 200,
+     "body": {
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "image": {
+        "image_name": "acme/web",
+        "tag": "1.4.2",
+        "registry": {
+         "id": "reg-2",
+         "name": "docker-hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        }
+       }
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/environment/env-1/service/deploy",
+     "status": 202,
+     "body": {
+      "id": "env-1",
+      "state": "DEPLOYING",
+      "last_deployment_state": "DEPLOYED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/environment/env-1/statusesWithStages",
+     "responses": [
+      {
+       "body": {
+        "environment": {
+         "id": "env-1",
+         "state": "DEPLOYED",
+         "last_deployment_state": "DEPLOYED",
+         "last_deployment_date": "2024-06-02T11:30:00Z",
+         "last_deployment_id": "dep-1",
+         "total_deployment_duration_in_seconds": 42
+        },
+        "stages": [
+         {
+          "applications": [
+           {
+            "id": "app-1",
+            "state": "DEPLOYED",
+            "service_deployment_status": "UP_TO_DATE",
+            "is_part_last_deployment": true,
+            "status_details": {
+             "action": "DEPLOY",
+             "status": "SUCCESS",
+             "sub_action": "NONE"
+            },
+            "deployment_request_id": null,
+            "deployment_requests_count": 0,
+            "execution_id": "exec-old"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "body": {
+        "environment": {
+         "id": "env-1",
+         "state": "DEPLOYED",
+         "last_deployment_state": "DEPLOYED",
+         "last_deployment_date": "2024-06-02T11:30:00Z",
+         "last_deployment_id": "dep-1",
+         "total_deployment_duration_in_seconds": 42
+        },
+        "stages": [
+         {
+          "applications": [
+           {
+            "id": "app-1",
+            "state": "DEPLOYING",
+            "service_deployment_status": "UP_TO_DATE",
+            "is_part_last_deployment": true,
+            "status_details": {
+             "action": "DEPLOY",
+             "status": "SUCCESS",
+             "sub_action": "NONE"
+            },
+            "deployment_request_id": null,
+            "deployment_requests_count": 0,
+            "execution_id": "exec-new"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "body": {
+        "environment": {
+         "id": "env-1",
+         "state": "DEPLOYED",
+         "last_deployment_state": "DEPLOYED",
+         "last_deployment_date": "2024-06-02T11:30:00Z",
+         "last_deployment_id": "dep-1",
+         "total_deployment_duration_in_seconds": 42
+        },
+        "stages": [
+         {
+          "applications": [
+           {
+            "id": "app-1",
+            "state": "DEPLOYED",
+            "service_deployment_status": "UP_TO_DATE",
+            "is_part_last_deployment": true,
+            "status_details": {
+             "action": "DEPLOY",
+             "status": "SUCCESS",
+             "sub_action": "NONE"
+            },
+            "deployment_request_id": null,
+            "deployment_requests_count": 0,
+            "execution_id": "exec-new"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "timeout": 60
   }
  ]
 }

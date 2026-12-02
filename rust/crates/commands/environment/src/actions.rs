@@ -158,8 +158,10 @@ fn run_clone(ctx: &Ctx) {
     let path = format!("/environment/{}/clone", path_escape(&env_id));
     if let Err(e) = client.execute(Method::POST, &path, &[], Some(&Value::Object(req))) {
         // print http body error message
-        if e.status.is_some() && !e.message.contains("200") {
-            qovery_log::println_error(format!("status code: {} ; body: {}", e.message, e.body));
+        if let Some(status) = e.status.map(qovery_api::status_line)
+            && !status.contains("200")
+        {
+            qovery_log::println_error(format!("status code: {status} ; body: {}", e.body));
         }
         fail(e);
     }
@@ -334,6 +336,7 @@ fn run_deploy(ctx: &Ctx) {
                 .push(DeployAllRequestApplication {
                     application_id: id.clone(),
                     git_commit_id: None,
+                    ..Default::default()
                 });
             qovery_log::println(format!(
                 "Request to deploy application {id} has been queued.."
@@ -460,6 +463,7 @@ fn get_deployment_request_for_multiple_services(
                 .push(DeployAllRequestApplication {
                     application_id: app.id.clone(),
                     git_commit_id: version,
+                    ..Default::default()
                 });
         }
     }

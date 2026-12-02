@@ -93,7 +93,7 @@ Examples:
 		// Deploy services
 		var err error
 		if len(applications) > 0 {
-			err = utils.DeployApplications(client, envId, applications, serviceDeployVersion)
+			err = utils.DeployApplications(client, envId, applications, serviceDeployVersion, "")
 			checkError(err)
 		}
 		if len(containers) > 0 {

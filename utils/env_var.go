@@ -207,7 +207,7 @@ func CreateServiceVariable(
 	}
 
 	_, _, err = client.VariableMainCallsAPI.CreateVariable(context.Background()).VariableRequest(variableRequest).Execute()
-	return withAPIErrorDetail(err)
+	return WithAPIErrorDetail(err)
 }
 
 func CreateServiceExternalSecret(
@@ -239,7 +239,7 @@ func CreateServiceExternalSecret(
 	}
 
 	_, _, err = client.VariableMainCallsAPI.CreateVariable(context.Background()).VariableRequest(variableRequest).Execute()
-	return withAPIErrorDetail(err)
+	return WithAPIErrorDetail(err)
 }
 
 func UpdateServiceExternalSecret(
@@ -327,7 +327,7 @@ func CreateEnvironmentVariable(
 	}
 
 	_, _, err := client.VariableMainCallsAPI.CreateVariable(context.Background()).VariableRequest(variableRequest).Execute()
-	return withAPIErrorDetail(err)
+	return WithAPIErrorDetail(err)
 }
 
 func CreateProjectVariable(
@@ -347,12 +347,12 @@ func CreateProjectVariable(
 	}
 
 	_, _, err := client.VariableMainCallsAPI.CreateVariable(context.Background()).VariableRequest(variableRequest).Execute()
-	return withAPIErrorDetail(err)
+	return WithAPIErrorDetail(err)
 }
 
-// withAPIErrorDetail appends the API's own message (the `detail` of the problem response, e.g. which
+// WithAPIErrorDetail appends the API's own message (the `detail` of the problem response, e.g. which
 // scope already holds the key on a 409) to the bare status line the generated client returns.
-func withAPIErrorDetail(err error) error {
+func WithAPIErrorDetail(err error) error {
 	var openAPIError *qovery.GenericOpenAPIError
 	if !errors.As(err, &openAPIError) || len(openAPIError.Body()) == 0 {
 		return err

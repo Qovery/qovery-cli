@@ -1517,9 +1517,10 @@ func GetDeploymentStageId(client *qovery.APIClient, serviceId string) string {
 	return sourceDeploymentStage.Id
 }
 
-// DeployApplications sends an application without Git repository without commit: check commitId with
-// CheckApplicationsCommitId first.
-func DeployApplications(client *qovery.APIClient, envId string, applicationList []*qovery.Application, commitId string) error {
+// DeployApplications sends an application without Git repository without commit, at tag when set: check
+// commitId with CheckApplicationsCommitId and tag with CheckApplicationsImageTag first. With a tag, the error carries the
+// API detail; without a tag, the error is the bare status.
+func DeployApplications(client *qovery.APIClient, envId string, applicationList []*qovery.Application, commitId string, tag string) error {
 	if len(applicationList) == 0 {
 		return nil
 	}
@@ -1528,8 +1529,13 @@ func DeployApplications(client *qovery.APIClient, envId string, applicationList 
 
 	for _, application := range applicationList {
 		if application.GitRepository == nil {
+			var imageTag *string
+			if tag != "" {
+				imageTag = &tag
+			}
 			applicationsToDeploy = append(applicationsToDeploy, qovery.DeployAllRequestApplicationsInner{
 				ApplicationId: application.Id,
+				ImageTag:      imageTag,
 			})
 			continue
 		}
@@ -1558,6 +1564,10 @@ func DeployApplications(client *qovery.APIClient, envId string, applicationList 
 		Databases:    nil,
 		Containers:   nil,
 		Jobs:         nil,
+	}
+
+	if tag != "" {
+		return WithAPIErrorDetail(deployAllServices(client, envId, req))
 	}
 
 	return deployAllServices(client, envId, req)
@@ -1599,7 +1609,7 @@ func DeployContainers(client *qovery.APIClient, envId string, containerList []*q
 		Jobs:         nil,
 	}
 
-	return withAPIErrorDetail(deployAllServices(client, envId, req))
+	return WithAPIErrorDetail(deployAllServices(client, envId, req))
 }
 
 // DeployContainersAtCommit deploys each Git container at commitId. It checks every container
@@ -1615,7 +1625,7 @@ func DeployContainersAtCommit(client *qovery.APIClient, containerList []*qovery.
 		req := qovery.ContainerDeployRequest{GitCommitId: *qovery.NewNullableString(&commitId)}
 		_, _, err := client.ContainerActionsAPI.DeployContainer(context.Background(), container.Id).ContainerDeployRequest(req).Execute()
 		if err != nil {
-			return fmt.Errorf("cannot deploy container %s at commit %s: %w", container.Name, commitId, withAPIErrorDetail(err))
+			return fmt.Errorf("cannot deploy container %s at commit %s: %w", container.Name, commitId, WithAPIErrorDetail(err))
 		}
 	}
 
@@ -1632,6 +1642,32 @@ func CheckApplicationsCommitId(applicationList []*qovery.Application, commitId s
 		if application.GitRepository == nil {
 			return fmt.Errorf("application %s runs an image, not a Git repository: %s only applies to Git applications",
 				application.Name, flag)
+		}
+	}
+
+	return nil
+}
+
+// CustomDomainError keeps the bare status line of a 400 on a custom domain call, as before the client decoded
+// its problem response into a model it prints as "%!s(*string=...)".
+func CustomDomainError(res *http.Response, err error) error {
+	if err != nil && res != nil && res.StatusCode == http.StatusBadRequest {
+		return errors.New(res.Status)
+	}
+
+	return err
+}
+
+// CheckApplicationsImageTag rejects an image tag when an application has a Git repository: Qovery builds its image.
+func CheckApplicationsImageTag(applicationList []*qovery.Application, tag string) error {
+	if tag == "" {
+		return nil
+	}
+
+	for _, application := range applicationList {
+		if application.GitRepository != nil {
+			return fmt.Errorf("application %s is built from a Git repository, not an image: --tag only applies to applications that run an image",
+				application.Name)
 		}
 	}
 

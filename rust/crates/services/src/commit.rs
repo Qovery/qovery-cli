@@ -91,6 +91,20 @@ pub fn resolve_latest_application_commit(
     )
 }
 
+/// Port of `utils.ResolveLatestContainerCommit(client, containerId, serviceName)` (`GET /container/{id}/commit`).
+pub fn resolve_latest_container_commit(
+    client: &Client,
+    container_id: &str,
+    service_name: &str,
+) -> Result<String, String> {
+    resolve(
+        client,
+        format!("/container/{}/commit", path_escape(container_id)),
+        "container",
+        service_name,
+    )
+}
+
 /// Port of `utils.ResolveLatestJobCommit(client, jobId, serviceName)` (`GET /job/{id}/commit`).
 pub fn resolve_latest_job_commit(
     client: &Client,

@@ -163,6 +163,117 @@ impl Response {
     }
 }
 
+/// The POST endpoints whose 402 the Go client decodes into a `PaymentRequiredProblemResponse`.
+const PAYMENT_REQUIRED_PATHS: [&str; 5] = [
+    "/organization/*/cluster",
+    "/v1/organization/*/selfManagedCluster",
+    "/environment/*/clone",
+    "/project/*/environment",
+    "/organization/*/inviteMember",
+];
+
+fn decodes_payment_required(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    PAYMENT_REQUIRED_PATHS.iter().any(|pattern| {
+        let expected: Vec<&str> = pattern.split('/').collect();
+        expected.len() == segments.len()
+            && expected
+                .iter()
+                .zip(&segments)
+                .all(|(e, s)| *e == "*" || e == s)
+    })
+}
+
+/// The Go client's error of such a 402: `formatErrorMessage(status, &problem)`, i.e. `<status> <title> (<detail>)`,
+/// or the error decoding the problem (`undefined response type`, a JSON syntax error, a missing required property).
+fn payment_required_message(res: &Response) -> String {
+    let content_type = res
+        .headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let problem = if res.body.is_empty() {
+        Value::Null
+    } else if !is_go_json_content_type(content_type) {
+        return "undefined response type".to_string();
+    } else {
+        if let Err(e) = qovery_log::gojson::go_json_check_valid(&res.body) {
+            return e;
+        }
+        let problem: Value = match serde_json::from_slice(&res.body) {
+            Ok(v) => v,
+            Err(e) => return e.to_string(),
+        };
+        if let Err(e) = check_payment_required_problem(&problem) {
+            return e;
+        }
+        problem
+    };
+    let text = |key: &str| problem.get(key).and_then(Value::as_str).unwrap_or_default();
+    format!(
+        "{} {} ({})",
+        res.status_line(),
+        text("title"),
+        text("detail")
+    )
+    .trim()
+    .to_string()
+}
+
+/// The scalar fields of the Go `PaymentRequiredProblemResponse` and their Go types.
+const PAYMENT_REQUIRED_FIELDS: [(&str, &str); 11] = [
+    ("type", "string"),
+    ("title", "string"),
+    ("status", "int32"),
+    ("detail", "string"),
+    ("instance", "string"),
+    ("message", "string"),
+    ("sku", "string"),
+    ("action", "string"),
+    ("used", "int32"),
+    ("requested", "int32"),
+    ("upgrade_url", "string"),
+];
+
+/// The Go decoding of the problem: into a map first (a non-object fails, `null` has no required property), then
+/// into the typed struct (a field of another JSON type fails). With several such fields, Go names the first one in
+/// the body; this checks them in the struct order.
+fn check_payment_required_problem(problem: &Value) -> Result<(), String> {
+    let kind = |v: &Value| match v {
+        Value::Array(_) => "array",
+        Value::String(_) => "string",
+        Value::Number(_) => "number",
+        Value::Bool(_) => "bool",
+        Value::Object(_) => "object",
+        Value::Null => "null",
+    };
+    if !problem.is_object() && !problem.is_null() {
+        return Err(format!(
+            "json: cannot unmarshal {} into Go value of type map[string]interface {{}}",
+            kind(problem)
+        ));
+    }
+    if let Some(missing) = ["title", "detail"]
+        .iter()
+        .find(|k| problem.get(**k).is_none())
+    {
+        return Err(format!("no value given for required property {missing}"));
+    }
+    for (field, go_type) in PAYMENT_REQUIRED_FIELDS {
+        let Some(value) = problem.get(field).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        if (go_type == "string" && !value.is_string()) || (go_type == "int32" && !value.is_number())
+        {
+            return Err(format!(
+                "json: cannot unmarshal {} into Go struct field _PaymentRequiredProblemResponse.{field} of type {go_type}",
+                kind(value)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Qovery API client.
 #[derive(Clone)]
 pub struct Client {
@@ -432,11 +543,17 @@ impl Client {
         body: Option<&Value>,
         accept: &str,
     ) -> Result<Response, ApiError> {
+        let decodes_payment_required = method == Method::POST && decodes_payment_required(path);
         let res = self.send_accept(method, path, query, body, accept)?;
         if res.status >= 300 {
+            let message = if res.status == 402 && decodes_payment_required {
+                payment_required_message(&res)
+            } else {
+                res.status_line()
+            };
             return Err(ApiError {
                 status: Some(res.status),
-                message: res.status_line(),
+                message,
                 body: res.text(),
             });
         }
@@ -661,7 +778,75 @@ fn go_transport_error(e: &reqwest::Error, url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::remote_dns_proxies;
+    use super::{Response, decodes_payment_required, payment_required_message, remote_dns_proxies};
+
+    fn response_402(content_type: &str, body: &str) -> Response {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("content-type", content_type.parse().unwrap());
+        Response {
+            status: 402,
+            reason: None,
+            body: body.as_bytes().to_vec(),
+            headers,
+        }
+    }
+
+    #[test]
+    fn payment_required_paths_like_the_go_client() {
+        assert!(decodes_payment_required("/environment/env-1/clone"));
+        assert!(decodes_payment_required(
+            "/v1/organization/org-1/selfManagedCluster"
+        ));
+        assert!(!decodes_payment_required("/organization/org-1/cluster/c-1"));
+        assert!(!decodes_payment_required(
+            "/environment/env-1/service/deploy"
+        ));
+    }
+
+    #[test]
+    fn payment_required_message_like_go_format_error_message() {
+        let problem = r#"{"title":"Payment Required","detail":"Your plan allows 2 environments."}"#;
+        assert_eq!(
+            payment_required_message(&response_402("application/problem+json", problem)),
+            "402 Payment Required Payment Required (Your plan allows 2 environments.)"
+        );
+        assert_eq!(
+            payment_required_message(&response_402("application/json", r#"{"detail":"x"}"#)),
+            "no value given for required property title"
+        );
+        assert_eq!(
+            payment_required_message(&response_402("text/plain", "x")),
+            "undefined response type"
+        );
+        for (body, expected) in [
+            (
+                r#"{"title":5,"detail":"x"}"#,
+                "json: cannot unmarshal number into Go struct field _PaymentRequiredProblemResponse.title of type string",
+            ),
+            (
+                r#"{"title":"T","detail":["x"]}"#,
+                "json: cannot unmarshal array into Go struct field _PaymentRequiredProblemResponse.detail of type string",
+            ),
+            (
+                r#"{"title":"T","detail":"D","status":"402"}"#,
+                "json: cannot unmarshal string into Go struct field _PaymentRequiredProblemResponse.status of type int32",
+            ),
+            (
+                "[1]",
+                "json: cannot unmarshal array into Go value of type map[string]interface {}",
+            ),
+            ("null", "no value given for required property title"),
+        ] {
+            assert_eq!(
+                payment_required_message(&response_402("application/json", body)),
+                expected
+            );
+        }
+        assert_eq!(
+            payment_required_message(&response_402("application/json", "")),
+            "402 Payment Required  ()"
+        );
+    }
 
     fn proxies(vars: &[(&str, &str)]) -> Option<[String; 3]> {
         remote_dns_proxies(|n| {

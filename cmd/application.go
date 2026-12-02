@@ -9,6 +9,7 @@ import (
 var applicationName string
 var applicationNames string
 var applicationCommitID string
+var applicationTag string
 var applicationBranch string
 var targetApplicationName string
 var applicationCustomDomain string

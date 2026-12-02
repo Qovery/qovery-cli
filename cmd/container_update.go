@@ -46,28 +46,6 @@ var containerUpdateCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		var storage []qovery.ServiceStorageRequestStorageInner
-		for _, s := range container.Storage {
-			storage = append(storage, qovery.ServiceStorageRequestStorageInner{
-				Id:         &s.Id,
-				Type:       s.Type,
-				Size:       s.Size,
-				MountPoint: s.MountPoint,
-			})
-		}
-
-		var ports []qovery.ServicePortRequestPortsInner
-		for _, p := range container.Ports {
-			ports = append(ports, qovery.ServicePortRequestPortsInner{
-				Name:               p.Name,
-				InternalPort:       p.InternalPort,
-				ExternalPort:       p.ExternalPort,
-				PubliclyAccessible: p.PubliclyAccessible,
-				IsDefault:          p.IsDefault,
-				Protocol:           &p.Protocol,
-			})
-		}
-
 		imageName := container.ImageName
 		if containerImageName != "" {
 			imageName = containerImageName
@@ -78,25 +56,7 @@ var containerUpdateCmd = &cobra.Command{
 			tag = containerTag
 		}
 
-		req := qovery.ContainerRequest{
-			Storage:             storage,
-			Ports:               ports,
-			Name:                container.Name,
-			Description:         container.Description,
-			RegistryId:          &container.Registry.Id,
-			ImageName:           &imageName,
-			Tag:                 &tag,
-			Arguments:           container.Arguments,
-			Entrypoint:          container.Entrypoint,
-			Cpu:                 utils.Int32(container.Cpu),
-			Memory:              utils.Int32(container.Memory),
-			MinRunningInstances: utils.Int32(container.MinRunningInstances),
-			MaxRunningInstances: utils.Int32(container.MaxRunningInstances),
-			Healthchecks:        container.Healthchecks,
-			AutoPreview:         utils.Bool(container.AutoPreview),
-			AutoDeploy:          *qovery.NewNullableBool(container.AutoDeploy),
-			Autoscaling:         utils.ConvertAutoscalingResponseToRequest(container.Autoscaling),
-		}
+		req := containerEditRequest(container, imageName, tag)
 		applyContainerAutoFlags(cmd, &req)
 
 		_, res, err := client.ContainerMainCallsAPI.EditContainer(context.Background(), container.Id).ContainerRequest(req).Execute()
@@ -128,6 +88,51 @@ func init() {
 	containerUpdateCmd.Flags().BoolVarP(&containerAutoPreview, "auto-preview", "", false, "Add the service to pull-request preview environments; previews build pull-request code with the environment's secrets")
 
 	_ = containerUpdateCmd.MarkFlagRequired("container")
+}
+
+// containerEditRequest is the ContainerRequest of container from its stored values, running imageName:tag.
+func containerEditRequest(container *qovery.ContainerResponse, imageName string, tag string) qovery.ContainerRequest {
+	var storage []qovery.ServiceStorageRequestStorageInner
+	for _, s := range container.Storage {
+		storage = append(storage, qovery.ServiceStorageRequestStorageInner{
+			Id:         &s.Id,
+			Type:       s.Type,
+			Size:       s.Size,
+			MountPoint: s.MountPoint,
+		})
+	}
+
+	var ports []qovery.ServicePortRequestPortsInner
+	for _, p := range container.Ports {
+		ports = append(ports, qovery.ServicePortRequestPortsInner{
+			Name:               p.Name,
+			InternalPort:       p.InternalPort,
+			ExternalPort:       p.ExternalPort,
+			PubliclyAccessible: p.PubliclyAccessible,
+			IsDefault:          p.IsDefault,
+			Protocol:           &p.Protocol,
+		})
+	}
+
+	return qovery.ContainerRequest{
+		Storage:             storage,
+		Ports:               ports,
+		Name:                container.Name,
+		Description:         container.Description,
+		RegistryId:          &container.Registry.Id,
+		ImageName:           &imageName,
+		Tag:                 &tag,
+		Arguments:           container.Arguments,
+		Entrypoint:          container.Entrypoint,
+		Cpu:                 utils.Int32(container.Cpu),
+		Memory:              utils.Int32(container.Memory),
+		MinRunningInstances: utils.Int32(container.MinRunningInstances),
+		MaxRunningInstances: utils.Int32(container.MaxRunningInstances),
+		Healthchecks:        container.Healthchecks,
+		AutoPreview:         utils.Bool(container.AutoPreview),
+		AutoDeploy:          *qovery.NewNullableBool(container.AutoDeploy),
+		Autoscaling:         utils.ConvertAutoscalingResponseToRequest(container.Autoscaling),
+	}
 }
 
 func applyContainerAutoFlags(cmd *cobra.Command, req *qovery.ContainerRequest) {

@@ -68,10 +68,10 @@ var applicationDomainEditCmd = &cobra.Command{
 			UseCdn:              &useCdn,
 		}
 
-		editedDomain, _, err := client.ApplicationCustomDomainAPI.EditCustomDomain(context.Background(), application.Id, customDomain.Id).CustomDomainRequest(req).Execute()
+		editedDomain, res, err := client.ApplicationCustomDomainAPI.EditCustomDomain(context.Background(), application.Id, customDomain.Id).CustomDomainRequest(req).Execute()
 
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnError(utils.CustomDomainError(res, err))
 			os.Exit(1)
 		}
 

@@ -208,6 +208,7 @@ fn run_deploy(ctx: &Ctx) {
             &env_id,
             &applications,
             &version,
+            "",
         ));
     }
     if !containers.is_empty() {

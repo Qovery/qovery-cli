@@ -1314,6 +1314,79 @@
    ]
   },
   {
+   "name": "clone payment required",
+   "args": [
+    "environment",
+    "clone",
+    "-n",
+    "new-env"
+   ],
+   "fixtures": [
+    {
+     "method": "POST",
+     "path": "/environment/env-1/clone",
+     "status": 402,
+     "body": {
+      "type": "https://qovery.com/problems/payment-required",
+      "title": "Payment Required",
+      "status": 402,
+      "detail": "Your plan allows 2 environments."
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "402 Payment Required Payment Required (Your plan allows 2 environments.)"
+   }
+  },
+  {
+   "name": "clone payment required without problem",
+   "args": [
+    "environment",
+    "clone",
+    "-n",
+    "new-env"
+   ],
+   "fixtures": [
+    {
+     "method": "POST",
+     "path": "/environment/env-1/clone",
+     "status": 402,
+     "body": {
+      "message": "plan limit"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "no value given for required property title"
+   }
+  },
+  {
+   "name": "clone payment required with a non-string title",
+   "args": [
+    "environment",
+    "clone",
+    "-n",
+    "new-env"
+   ],
+   "fixtures": [
+    {
+     "method": "POST",
+     "path": "/environment/env-1/clone",
+     "status": 402,
+     "body": {
+      "title": 402,
+      "detail": "Your plan allows 2 environments."
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "cannot unmarshal number into Go struct field _PaymentRequiredProblemResponse.title of type string"
+   }
+  },
+  {
    "name": "clone missing --new-environment-name",
    "args": [
     "environment",

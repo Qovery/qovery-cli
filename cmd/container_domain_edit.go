@@ -68,10 +68,10 @@ var containerDomainEditCmd = &cobra.Command{
 			UseCdn:              &useCdn,
 		}
 
-		editedDomain, _, err := client.ContainerCustomDomainAPI.EditContainerCustomDomain(context.Background(), container.Id, customDomain.Id).CustomDomainRequest(req).Execute()
+		editedDomain, res, err := client.ContainerCustomDomainAPI.EditContainerCustomDomain(context.Background(), container.Id, customDomain.Id).CustomDomainRequest(req).Execute()
 
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnError(utils.CustomDomainError(res, err))
 			os.Exit(1)
 		}
 

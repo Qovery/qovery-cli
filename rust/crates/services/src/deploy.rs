@@ -48,6 +48,8 @@ pub struct DeployAllRequestApplication {
     pub application_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git_commit_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_tag: Option<String>,
 }
 
 /// `qovery.DeployAllRequestContainersInner`.
@@ -188,15 +190,17 @@ pub fn deploy_all_services(
     )
 }
 
-/// Port of `utils.DeployApplications(client, envId, applicationList, commitId)`: deploys with `commitId`
+/// Port of `utils.DeployApplications(client, envId, applicationList, commitId, tag)`: deploys with `commitId`
 /// (`latest` resolves the newest commit of each application), or the deployed commit when empty. An
-/// application without Git repository is sent without commit: check `commitId` with
-/// [`check_applications_commit_id`] first.
+/// application without Git repository is sent without commit, at `tag` when set: check `commitId` with
+/// [`check_applications_commit_id`] and `tag` with [`check_applications_image_tag`] first. With a tag, the error
+/// carries the API's message (`withAPIErrorDetail`); without a tag, the error is the bare status.
 pub fn deploy_applications(
     client: &Client,
     env_id: &str,
     application_list: &[Application],
     commit_id: &str,
+    tag: &str,
 ) -> Result<(), String> {
     if application_list.is_empty() {
         return Ok(());
@@ -207,6 +211,7 @@ pub fn deploy_applications(
             applications.push(DeployAllRequestApplication {
                 application_id: application.id.clone(),
                 git_commit_id: None,
+                image_tag: (!tag.is_empty()).then(|| tag.to_string()),
             });
             continue;
         };
@@ -227,15 +232,20 @@ pub fn deploy_applications(
         applications.push(DeployAllRequestApplication {
             application_id: application.id.clone(),
             git_commit_id: application_commit_id,
+            image_tag: None,
         });
     }
-    deploy_all_services(
+    let req = DeployAllRequest {
+        applications: Some(applications),
+        ..Default::default()
+    };
+    if tag.is_empty() {
+        return deploy_all_services(client, env_id, &req);
+    }
+    post_decoded_with_detail::<EnvironmentStatus>(
         client,
-        env_id,
-        &DeployAllRequest {
-            applications: Some(applications),
-            ..Default::default()
-        },
+        &format!("/environment/{}/service/deploy", path_escape(env_id)),
+        Some(&to_value(&req)),
     )
 }
 
@@ -316,6 +326,21 @@ pub fn check_applications_commit_id(
     match applications.iter().find(|a| a.git_repository.is_none()) {
         Some(application) => Err(format!(
             "application {} runs an image, not a Git repository: {flag} only applies to Git applications",
+            application.name
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Port of `utils.CheckApplicationsImageTag(applicationList, tag)`: a tag is refused when an application has
+/// a Git repository (Qovery builds its image).
+pub fn check_applications_image_tag(applications: &[Application], tag: &str) -> Result<(), String> {
+    if tag.is_empty() {
+        return Ok(());
+    }
+    match applications.iter().find(|a| a.git_repository.is_some()) {
+        Some(application) => Err(format!(
+            "application {} is built from a Git repository, not an image: --tag only applies to applications that run an image",
             application.name
         )),
         None => Ok(()),
@@ -719,10 +744,12 @@ mod tests {
                 DeployAllRequestApplication {
                     application_id: "a".into(),
                     git_commit_id: None,
+                    ..Default::default()
                 },
                 DeployAllRequestApplication {
                     application_id: "b".into(),
                     git_commit_id: Some("c".into()),
+                    ..Default::default()
                 },
             ]),
             ..Default::default()
@@ -782,6 +809,36 @@ mod tests {
         assert_eq!(
             check_applications_commit_id(&applications[..1], "latest", "--commit-id"),
             Ok(())
+        );
+    }
+    #[test]
+    fn tag_refused_for_application_with_git_repository() {
+        let applications: Vec<Application> = serde_json::from_value(json!([
+            {"id": "app-image", "name": "web"},
+            {"id": "app-git", "name": "api", "git_repository": {"url": "u"}}
+        ]))
+        .unwrap();
+        assert_eq!(
+            check_applications_image_tag(&applications, "1.4.2"),
+            Err("application api is built from a Git repository, not an image: --tag only applies to applications that run an image".to_string())
+        );
+        assert_eq!(check_applications_image_tag(&applications, ""), Ok(()));
+        assert_eq!(
+            check_applications_image_tag(&applications[..1], "1.4.2"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn application_image_tag_serializes_like_go() {
+        let app = DeployAllRequestApplication {
+            application_id: "app-image".into(),
+            image_tag: Some("1.4.2".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            to_value(&app),
+            json!({"application_id": "app-image", "image_tag": "1.4.2"})
         );
     }
 }

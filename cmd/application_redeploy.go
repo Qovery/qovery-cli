@@ -37,7 +37,7 @@ var applicationRedeployCmd = &cobra.Command{
 		}
 
 		_, _, err := client.ApplicationActionsAPI.DeployApplication(context.Background(), application.Id).
-			DeployRequest(qovery.DeployRequest{GitCommitId: commitId}).
+			DeployRequest(qovery.DeployRequest{GitCommitId: &commitId}).
 			Execute()
 		checkError(err)
 		utils.Println(fmt.Sprintf("Request to redeploy application(s) %s has been queued..", pterm.FgBlue.Sprintf("%s%s", applicationName, applicationNames)))
