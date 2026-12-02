@@ -93,6 +93,8 @@ pub(crate) struct Config {
     pub poll_interval: Duration,
     /// Installs the Operator into this kube context instead of a local k3d cluster.
     pub existing_kube_context: String,
+    /// The file holding `existing_kube_context`; empty for the kubectl and helm default.
+    pub kubeconfig: String,
     pub skip_catalog: bool,
 }
 
@@ -127,13 +129,19 @@ pub(crate) fn operator_status_ready(status: &OperatorStatus, now: DateTime<Utc>)
     }
 }
 
-/// `legacyDemoReleaseError(existingKubeContext)`.
-pub(crate) fn legacy_demo_release_error(existing_kube_context: &str) -> DemoError {
+/// `legacyDemoReleaseError(existingKubeContext, kubeconfig)`.
+pub(crate) fn legacy_demo_release_error(
+    existing_kube_context: &str,
+    kubeconfig: &str,
+) -> DemoError {
     if !existing_kube_context.is_empty() {
+        let mut target = format!("--kube-context {}", demo_shell_quote(existing_kube_context));
+        if !kubeconfig.is_empty() {
+            target.push_str(&format!(" --kubeconfig {}", demo_shell_quote(kubeconfig)));
+        }
         return DemoError::new(format!(
-            "legacy Helm release \"qovery\" exists in namespace \"qovery\" of kube context {}; adopting an old demo is not supported: uninstall it with `helm uninstall qovery --namespace qovery --kube-context {}` before running `qovery admin demo up`",
+            "legacy Helm release \"qovery\" exists in namespace \"qovery\" of kube context {}; adopting an old demo is not supported: uninstall it with `helm uninstall qovery --namespace qovery {target}` before running `qovery admin demo up`",
             quote(existing_kube_context),
-            demo_shell_quote(existing_kube_context)
         ));
     }
     DemoError::new(
@@ -231,7 +239,7 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                 Ok(true) => Err(new_demo_failure(
                     ERROR_LEGACY_RELEASE,
                     "A legacy Qovery demo release exists on the local cluster.",
-                    legacy_demo_release_error(&cfg.existing_kube_context),
+                    legacy_demo_release_error(&cfg.existing_kube_context, &cfg.kubeconfig),
                 )),
                 Ok(false) => Ok(()),
             },
@@ -763,10 +771,24 @@ impl<A: DemoDestroyApi, L: DemoDestroyLocal> DestroyOrchestrator<A, L> {
         self.phase(&format!(
             "Uninstalling the Qovery Operator from kube context {kube_context}"
         ));
-        let removed = self
-            .local
-            .uninstall_operator(cancel)
-            .map_err(|e| e.prefixed("cannot uninstall the Qovery Operator"))?;
+        let removed = if found {
+            self.local
+                .uninstall_operator(cancel)
+                .map_err(|e| e.prefixed("cannot uninstall the Qovery Operator"))?
+        } else {
+            // Without the Qovery cluster, nothing ties the releases of this context to the demo: keep them.
+            let exists = self
+                .local
+                .has_operator_release(cancel)
+                .map_err(|e| e.prefixed("cannot uninstall the Qovery Operator"))?;
+            if exists {
+                return Err(DemoError::new(format!(
+                    "no Qovery cluster {} exists in the current organization, so the Qovery Operator of kube context {kube_context} may belong to another cluster and was not uninstalled",
+                    quote(&cfg.cluster_name)
+                )));
+            }
+            false
+        };
         if removed {
             write_to(
                 &self.out,
@@ -1056,6 +1078,7 @@ mod tests {
             deployment_timeout: Duration::from_secs(60),
             poll_interval: Duration::from_secs(1),
             existing_kube_context: String::new(),
+            kubeconfig: String::new(),
             skip_catalog: false,
         }
     }
@@ -1742,6 +1765,9 @@ mod tests {
         fn teardown_loopback(&mut self, _: Cancel) -> Result<(), DemoError> {
             self.loopback_removed = self.loopback_err.is_none();
             self.loopback_err.clone().map_or(Ok(()), Err)
+        }
+        fn has_operator_release(&mut self, _: Cancel) -> Result<bool, DemoError> {
+            Ok(!self.no_operator_release)
         }
         fn uninstall_operator(&mut self, _: Cancel) -> Result<bool, DemoError> {
             if let Some(e) = &self.uninstall_err {
@@ -2438,21 +2464,45 @@ mod tests {
     #[test]
     fn legacy_release_error_fits_the_target() {
         assert!(
-            legacy_demo_release_error("")
+            legacy_demo_release_error("", "")
                 .to_string()
                 .contains("destroy and recreate the local cluster")
         );
-        let existing = legacy_demo_release_error("vcluster_qls-a").to_string();
+        let existing = legacy_demo_release_error("vcluster_qls-a", "").to_string();
         assert!(
             existing
                 .contains("helm uninstall qovery --namespace qovery --kube-context vcluster_qls-a")
         );
         assert!(!existing.contains("local cluster"));
         assert!(
-            legacy_demo_release_error("my ctx")
+            legacy_demo_release_error("my ctx", "")
                 .to_string()
                 .contains("--kube-context 'my ctx'`")
         );
+        assert!(
+            legacy_demo_release_error("my ctx", "/kube/my config.yaml")
+                .to_string()
+                .contains("helm uninstall qovery --namespace qovery --kube-context 'my ctx' --kubeconfig '/kube/my config.yaml'`")
+        );
+    }
+
+    #[test]
+    fn destroy_with_a_kube_context_keeps_an_operator_without_its_qovery_cluster() {
+        let (_, sink) = buffer();
+        let mut o = DestroyOrchestrator {
+            api: Some(FakeDestroyApi::default()),
+            local: FakeDestroyLocal::default(),
+            out: sink,
+        };
+        let err = o
+            .destroy(Cancel::new(), &kube_context_destroy_cfg(true))
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("may belong to another cluster and was not uninstalled")
+        );
+        assert!(!o.local.operator_removed);
+        assert!(o.api.unwrap().deleted_cluster_id.is_empty());
     }
 
     #[test]

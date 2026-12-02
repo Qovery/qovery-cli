@@ -163,6 +163,7 @@ func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, d
 		ClusterName:         demoClusterName,
 		CPUArchitecture:     detectArchitecture(),
 		ExistingKubeContext: demoTargetKubeContext,
+		Kubeconfig:          demoKubeconfig,
 		SkipCatalog:         demoSkipCatalog,
 	})
 	if err != nil {
@@ -667,6 +668,8 @@ type demoCommandRunner interface {
 	LookPath(string) error
 	Run(context.Context, string, ...string) ([]byte, error)
 	RunQuiet(context.Context, string, ...string) ([]byte, error)
+	// RunQuietStdout is RunQuiet returning stdout only, for output parsed as JSON: a warning on stderr would break it.
+	RunQuietStdout(context.Context, string, ...string) ([]byte, error)
 	RunUnlogged(context.Context, string, ...string) ([]byte, error)
 	RunSilent(context.Context, string, ...string) ([]byte, error)
 }
@@ -690,6 +693,10 @@ func (r *demoExecRunner) RunQuiet(ctx context.Context, name string, args ...stri
 	return r.run(ctx, false, name, args...)
 }
 
+func (r *demoExecRunner) RunQuietStdout(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.executeOutput(ctx, false, true, false, true, name, args...)
+}
+
 // RunUnlogged keeps the output out of the debug log, which is uploaded on failure.
 func (r *demoExecRunner) RunUnlogged(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.execute(ctx, false, false, false, name, args...)
@@ -706,6 +713,12 @@ func (r *demoExecRunner) run(ctx context.Context, visible bool, name string, arg
 }
 
 func (r *demoExecRunner) execute(ctx context.Context, visible bool, logOutput bool, silent bool, name string, args ...string) ([]byte, error) {
+	return r.executeOutput(ctx, visible, logOutput, silent, false, name, args...)
+}
+
+// executeOutput returns stdout and stderr, or stdout only when stdoutOnly is set. Logs and the output shown on
+// failure always have both.
+func (r *demoExecRunner) executeOutput(ctx context.Context, visible bool, logOutput bool, silent bool, stdoutOnly bool, name string, args ...string) ([]byte, error) {
 	commandLine := strings.Join(append([]string{name}, args...), " ")
 	if r.log != nil {
 		_, _ = fmt.Fprintf(r.log, "$ %s\n", commandLine)
@@ -732,12 +745,19 @@ func (r *demoExecRunner) execute(ctx context.Context, visible bool, logOutput bo
 	}
 	command.Stdout = io.MultiWriter(writers...)
 	command.Stderr = command.Stdout
+	var stdout bytes.Buffer
+	if stdoutOnly {
+		command.Stdout = io.MultiWriter(append(writers, &stdout)...)
+	}
 	err := command.Run()
 	if err != nil && !streamOutput && !silent && r.out != nil {
 		if !showCommand {
 			_, _ = fmt.Fprintf(r.out, "$ %s\n", commandLine)
 		}
 		_, _ = r.out.Write(output.Bytes())
+	}
+	if stdoutOnly {
+		return stdout.Bytes(), err
 	}
 	return output.Bytes(), err
 }
@@ -1025,7 +1045,7 @@ func (l *demoLocalCommands) LegacyQoveryReleaseExists(ctx context.Context) (bool
 	// Helm 4 removed `helm list --all`; listing every status explicitly works on Helm 3 and 4.
 	args := append([]string{"list"}, l.helmTarget()...)
 	args = append(args, "--namespace", "qovery", "--deployed", "--failed", "--pending", "--superseded", "--uninstalling", "--output", "json", "--filter", "^qovery$")
-	output, err := l.runner.RunQuiet(ctx, "helm", args...)
+	output, err := l.runner.RunQuietStdout(ctx, "helm", args...)
 	if err != nil {
 		return false, commandFailed("helm list", err)
 	}

@@ -28,6 +28,9 @@ func (r *scriptedDemoRunner) Run(ctx context.Context, name string, args ...strin
 func (r *scriptedDemoRunner) RunQuiet(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.record(ctx, "quiet", name, args)
 }
+func (r *scriptedDemoRunner) RunQuietStdout(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.record(ctx, "quiet", name, args)
+}
 func (r *scriptedDemoRunner) RunUnlogged(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.record(ctx, "unlogged", name, args)
 }

@@ -647,6 +647,27 @@ func TestDemoExecRunnerKeepsCommandOutputInTheDebugLog(t *testing.T) {
 	assert.Contains(t, log.String(), "diagnostic")
 }
 
+func TestDemoExecRunnerKeepsStderrOutOfTheParsedOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("demo is not supported directly on Windows")
+	}
+	var terminal bytes.Buffer
+	var log bytes.Buffer
+	runner := demoExecRunner{out: &terminal, log: &log}
+
+	output, err := runner.RunQuietStdout(context.Background(), "/bin/sh", "-c", "printf warning >&2; printf '[]'")
+
+	require.NoError(t, err)
+	assert.Equal(t, "[]", string(output))
+	assert.Contains(t, log.String(), "warning")
+	assert.Empty(t, terminal.String())
+
+	_, err = runner.RunQuietStdout(context.Background(), "/bin/sh", "-c", "printf diagnostic >&2; exit 7")
+
+	require.Error(t, err)
+	assert.Contains(t, terminal.String(), "diagnostic")
+}
+
 func TestDemoExecRunnerStreamsSuccessfulCommandsInDebugMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("demo is not supported directly on Windows")
@@ -1160,6 +1181,10 @@ func (r *inspectingDemoRunner) RunQuiet(ctx context.Context, name string, args .
 	return r.Run(ctx, name, args...)
 }
 
+func (r *inspectingDemoRunner) RunQuietStdout(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.Run(ctx, name, args...)
+}
+
 func (r *inspectingDemoRunner) RunSilent(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.Run(ctx, name, args...)
 }
@@ -1193,6 +1218,10 @@ type recordingDemoRunner struct {
 func (r *recordingDemoRunner) LookPath(string) error { return nil }
 
 func (r *recordingDemoRunner) RunQuiet(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.Run(ctx, name, args...)
+}
+
+func (r *recordingDemoRunner) RunQuietStdout(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.Run(ctx, name, args...)
 }
 

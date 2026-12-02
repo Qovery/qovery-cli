@@ -168,6 +168,10 @@ type fakeDemoDestroyLocal struct {
 	uninstallErr      error
 }
 
+func (f *fakeDemoDestroyLocal) HasOperatorRelease(context.Context) (bool, error) {
+	return !f.noOperatorRelease, nil
+}
+
 func (f *fakeDemoDestroyLocal) UninstallOperator(context.Context) (bool, error) {
 	if f.uninstallErr != nil {
 		return false, f.uninstallErr
@@ -344,9 +348,63 @@ func TestDemoUninstallOperatorPagesThroughEveryRelease(t *testing.T) {
 }
 
 func TestDemoUpLegacyReleaseErrorFitsTheTarget(t *testing.T) {
-	assert.Contains(t, legacyDemoReleaseError("").Error(), "destroy and recreate the local cluster")
-	existing := legacyDemoReleaseError("vcluster_qls-a").Error()
+	assert.Contains(t, legacyDemoReleaseError("", "").Error(), "destroy and recreate the local cluster")
+	existing := legacyDemoReleaseError("vcluster_qls-a", "").Error()
 	assert.Contains(t, existing, "helm uninstall qovery --namespace qovery --kube-context vcluster_qls-a")
 	assert.NotContains(t, existing, "local cluster")
-	assert.Contains(t, legacyDemoReleaseError("my ctx").Error(), "--kube-context 'my ctx'`")
+	assert.Contains(t, legacyDemoReleaseError("my ctx", "").Error(), "--kube-context 'my ctx'`")
+	assert.Contains(t, legacyDemoReleaseError("my ctx", "/kube/my config.yaml").Error(),
+		"helm uninstall qovery --namespace qovery --kube-context 'my ctx' --kubeconfig '/kube/my config.yaml'`")
+}
+
+func TestDemoDestroyWithAKubeContextKeepsAnOperatorWithoutItsQoveryCluster(t *testing.T) {
+	local := &fakeDemoDestroyLocal{}
+	api := &fakeDemoDestroyAPI{}
+	orchestrator := demoDestroyOrchestrator{api: api, local: local, out: &bytes.Buffer{}}
+
+	err := orchestrator.Destroy(context.Background(), demoDestroyConfig{
+		OrganizationID:     "organization-id",
+		ClusterName:        "qls-a",
+		DeleteQoveryConfig: true,
+		KubeContext:        "vcluster_qls-a",
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "may belong to another cluster and was not uninstalled")
+	assert.False(t, local.operatorRemoved)
+	assert.Empty(t, api.deletedClusterID)
+}
+
+func TestIsDemoOperatorChart(t *testing.T) {
+	for chart, want := range map[string]bool{
+		"qovery-operator-1.2.3":          true,
+		"qovery-operator-v1.2.3":         true,
+		"qovery-operator-10.0.0-rc.1":    true,
+		"qovery-operator-exporter-1.0.0": false,
+		"qovery-operator-1":              false,
+		"qovery-operator-":               false,
+		"qovery-1.2.3":                   false,
+		"vcluster-0.20.0":                false,
+	} {
+		assert.Equal(t, want, isDemoOperatorChart(chart), chart)
+	}
+}
+
+func TestDemoUninstallOperatorKeepsChartsThatOnlyShareThePrefix(t *testing.T) {
+	runner := &recordingDemoRunner{outputs: [][]byte{
+		[]byte(`[{"name":"exporter","namespace":"qovery","chart":"qovery-operator-exporter-1.0.0"}]`),
+	}}
+	local := newDemoLocalCommands(runner, "", "qls-a", "vcluster_qls-a", "")
+
+	removed, err := local.UninstallOperator(context.Background())
+
+	require.NoError(t, err)
+	assert.False(t, removed)
+	assert.Len(t, runner.calls, 1)
+}
+
+func TestValidateAdminDemoKubeContextRejectsAnEmptyValue(t *testing.T) {
+	assert.Error(t, validateAdminDemoKubeContext(""))
+	assert.Error(t, validateAdminDemoKubeContext("  "))
+	assert.NoError(t, validateAdminDemoKubeContext("vcluster_qls-a"))
 }

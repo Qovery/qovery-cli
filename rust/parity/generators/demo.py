@@ -307,6 +307,13 @@ case("up --kube-context, debug log endpoint missing", KUBE_UP, env=env(path="/no
      fixtures=[{"method": "POST", "path": "/admin/demoDebugLog", "status": 404, "body": {"message": "not found"}}], ignore=UP_FAIL)
 case("up --kube-context helm install fails", KUBE_UP, env=env(LOCAL_KUBE, {"FAKE_HELM_UPGRADE": "Error: timed out", "FAKE_HELM_UPGRADE_EXIT": "1"},
      path=BIN_HELM_KUBECTL), fixtures=api_ok(), ignore=UP_FAIL_OUT)
+case("admin up with an empty --kube-context", ["admin", "demo", "up", "-c", "my-demo", "--kube-context="], env=env())
+case("admin up with a blank --kube-context", ["admin", "demo", "up", "-c", "my-demo", "--kube-context", " "], env=env())
+case("up --kube-context legacy release", KUBE_UP, env=env(LOCAL_KUBE, {"FAKE_HELM_LIST": J([{"name": "qovery"}])}, path=BIN_HELM_KUBECTL),
+     fixtures=api_ok(), ignore=UP_FAIL)
+case("up --kube-context helm warning on stderr", KUBE_UP + ["--skip-catalog"],
+     env=env(LOCAL_KUBE, {"FAKE_HELM_LIST_STDERR": "WARNING: Kubernetes configuration file is group-readable"}, path=BIN_HELM_KUBECTL),
+     fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
 case("up --kube-context --skip-catalog", KUBE_UP + ["--skip-catalog"], env=env(LOCAL_KUBE, path=BIN_HELM_KUBECTL),
      fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
 case("up --kube-context --organization-id without organization", KUBE_UP + ["--organization-id", "org-1"],
@@ -317,6 +324,16 @@ OPERATOR_RELEASES = J([{"name": "qovery-operator", "namespace": "qovery", "chart
 KUBE_DESTROY = ["admin", "demo", "destroy", "-c", "my-demo"] + KUBE
 case("admin destroy without --kube-context", ["admin", "demo", "destroy", "-c", "my-demo", "--kubeconfig", "/kube/qls-a.yaml"], env=env())
 case("destroy --kube-context without helm", KUBE_DESTROY, env=env(path=BIN_DOCKER_ONLY))
+case("admin destroy with an empty --kube-context", ["admin", "demo", "destroy", "-c", "my-demo", "--kube-context="], env=env(LOCAL_EXISTING))
+case("destroy --kube-context keeps a chart that only shares the prefix", KUBE_DESTROY,
+     env=env({"FAKE_HELM_LIST": J([{"name": "qovery-operator", "namespace": "qovery", "chart": "qovery-operator-1.2.3"},
+                                   {"name": "exporter", "namespace": "qovery", "chart": "qovery-operator-exporter-1.0.0"}])},
+             path=BIN_HELM_ONLY), fixtures=[CLUSTERS])
+case("destroy --kube-context helm warning on stderr", KUBE_DESTROY,
+     env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES, "FAKE_HELM_LIST_STDERR": "WARNING: Kubernetes configuration file is group-readable"},
+             path=BIN_HELM_ONLY), fixtures=[CLUSTERS])
+case("destroy --kube-context cluster missing with an Operator release", ["admin", "demo", "destroy", "-c", "other", "-d"] + KUBE,
+     env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY), fixtures=[CLUSTERS])
 case("destroy --kube-context uninstalls the Operator", KUBE_DESTROY, env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY),
      fixtures=[CLUSTERS])
 case("destroy --kube-context without an Operator release", KUBE_DESTROY, env=env({"FAKE_HELM_LIST": "null"}, path=BIN_HELM_ONLY),

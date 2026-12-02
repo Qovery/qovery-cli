@@ -104,7 +104,9 @@ type demoConfig struct {
 	PollInterval      time.Duration
 	// ExistingKubeContext installs the Operator into this kube context instead of a local k3d cluster.
 	ExistingKubeContext string
-	SkipCatalog         bool
+	// Kubeconfig is the file holding ExistingKubeContext; empty for the kubectl and helm default.
+	Kubeconfig  string
+	SkipCatalog bool
 }
 
 type demoOrchestrator struct {
@@ -180,7 +182,7 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 			return newDemoFailure(
 				demoErrorLegacyRelease,
 				"A legacy Qovery demo release exists on the local cluster.",
-				legacyDemoReleaseError(cfg.ExistingKubeContext),
+				legacyDemoReleaseError(cfg.ExistingKubeContext, cfg.Kubeconfig),
 			)
 		}
 		return nil
@@ -251,9 +253,13 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 	return nil
 }
 
-func legacyDemoReleaseError(existingKubeContext string) error {
+func legacyDemoReleaseError(existingKubeContext string, kubeconfig string) error {
 	if existingKubeContext != "" {
-		return fmt.Errorf("legacy Helm release \"qovery\" exists in namespace \"qovery\" of kube context %q; adopting an old demo is not supported: uninstall it with `helm uninstall qovery --namespace qovery --kube-context %s` before running `qovery admin demo up`", existingKubeContext, demoShellQuote(existingKubeContext))
+		target := "--kube-context " + demoShellQuote(existingKubeContext)
+		if kubeconfig != "" {
+			target += " --kubeconfig " + demoShellQuote(kubeconfig)
+		}
+		return fmt.Errorf("legacy Helm release \"qovery\" exists in namespace \"qovery\" of kube context %q; adopting an old demo is not supported: uninstall it with `helm uninstall qovery --namespace qovery %s` before running `qovery admin demo up`", existingKubeContext, target)
 	}
 	return errors.New("legacy Helm release \"qovery\" exists in namespace \"qovery\"; adopting an old demo is not supported: destroy and recreate the local cluster before running `qovery demo up`")
 }

@@ -100,7 +100,7 @@ pub fn admin_commands() -> Vec<Command> {
                 "skip-catalog",
                 "Do not deploy the platform catalog once the Qovery Operator is connected",
             ))
-            .run(run_up),
+            .run(run_admin_up),
         Command::new("destroy")
             .short("Remove the Qovery Operator from an existing kube context, and keep the kube cluster")
             .args(ArgsRule::NoArgs)
@@ -128,8 +128,35 @@ pub fn admin_commands() -> Vec<Command> {
                 "organization-id",
                 "The organization ID (default: the current context organization)",
             ))
-            .run(run_destroy),
+            .run(run_admin_destroy),
     ]
+}
+
+/// `validateAdminDemoKubeContext`: an empty --kube-context would make the shared flow fall back to a local k3d
+/// cluster.
+fn validate_admin_demo_kube_context(kube_context: &str) -> Result<(), DemoError> {
+    if kube_context.trim().is_empty() {
+        return Err(DemoError::new("--kube-context must not be empty"));
+    }
+    Ok(())
+}
+
+/// `requireDemoKubeContext`.
+fn require_demo_kube_context(ctx: &Ctx) {
+    if let Err(e) = validate_admin_demo_kube_context(&ctx.string("kube-context")) {
+        qovery_log::println_error(e.to_string());
+        qovery_core::exit(1);
+    }
+}
+
+fn run_admin_up(ctx: &Ctx) {
+    require_demo_kube_context(ctx);
+    run_up(ctx);
+}
+
+fn run_admin_destroy(ctx: &Ctx) {
+    require_demo_kube_context(ctx);
+    run_destroy(ctx);
 }
 
 fn run_demo(ctx: &Ctx) {
@@ -567,6 +594,7 @@ fn run_demo_up(
             cluster_name: cluster_name.clone(),
             cpu_architecture: detect_architecture(),
             existing_kube_context: kube_context.clone(),
+            kubeconfig: kubeconfig.clone(),
             skip_catalog: ctx.bool("skip-catalog"),
             ..Default::default()
         },
@@ -693,6 +721,13 @@ mod tests {
                 assert!(!flag_names(c).contains(&name), "{} {name}", c.name());
             }
         }
+    }
+
+    #[test]
+    fn validate_admin_demo_kube_context_rejects_an_empty_value() {
+        assert!(validate_admin_demo_kube_context("").is_err());
+        assert!(validate_admin_demo_kube_context("  ").is_err());
+        assert!(validate_admin_demo_kube_context("vcluster_qls-a").is_ok());
     }
 
     #[test]

@@ -1,7 +1,13 @@
 package cmd
 
 import (
+	"errors"
+	"os"
+	"strings"
+
 	"github.com/spf13/cobra"
+
+	"github.com/qovery/qovery-cli/utils"
 )
 
 // The existing kube context mode is for the Qovery team (qovery-local-stack). It lives under the hidden admin
@@ -11,15 +17,36 @@ var (
 		Use:   "up",
 		Short: "Install the Qovery Operator into an existing kube context, without prompting",
 		Args:  cobra.NoArgs,
-		Run:   runDemoUpCommand,
+		Run: func(cmd *cobra.Command, args []string) {
+			requireDemoKubeContext(demoTargetKubeContext)
+			runDemoUpCommand(cmd, args)
+		},
 	}
 	adminDemoDestroyCmd = &cobra.Command{
 		Use:   "destroy",
 		Short: "Remove the Qovery Operator from an existing kube context, and keep the kube cluster",
 		Args:  cobra.NoArgs,
-		Run:   runDemoDestroyCommand,
+		Run: func(cmd *cobra.Command, args []string) {
+			requireDemoKubeContext(demoDestroyKubeContext)
+			runDemoDestroyCommand(cmd, args)
+		},
 	}
 )
+
+// requireDemoKubeContext exits when --kube-context is empty: the shared flow would fall back to a local k3d cluster.
+func requireDemoKubeContext(kubeContext string) {
+	if err := validateAdminDemoKubeContext(kubeContext); err != nil {
+		utils.PrintlnError(err)
+		os.Exit(1)
+	}
+}
+
+func validateAdminDemoKubeContext(kubeContext string) error {
+	if strings.TrimSpace(kubeContext) == "" {
+		return errors.New("--kube-context must not be empty")
+	}
+	return nil
+}
 
 func init() {
 	clusterName := "local-demo-" + demoSafeUsername()

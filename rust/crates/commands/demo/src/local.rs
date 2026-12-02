@@ -59,6 +59,7 @@ pub(crate) trait DemoDestroyLocal {
     fn check_destroy_dependencies(&mut self, cancel: Cancel) -> Result<(), DemoError>;
     fn delete_k3d_cluster(&mut self, cancel: Cancel, name: &str) -> Result<(), DemoError>;
     fn teardown_loopback(&mut self, cancel: Cancel) -> Result<(), DemoError>;
+    fn has_operator_release(&mut self, cancel: Cancel) -> Result<bool, DemoError>;
     fn uninstall_operator(&mut self, cancel: Cancel) -> Result<bool, DemoError>;
 }
 
@@ -81,6 +82,20 @@ pub(crate) fn demo_helm_target(kube_context: &str, kubeconfig: &str) -> Vec<Stri
         target.extend(args(&["--kubeconfig", kubeconfig]));
     }
     target
+}
+
+/// `isDemoOperatorChart(chart)`: whether a `helm list` chart field (`<name>-<version>`) is the Operator chart, and
+/// not another chart whose name starts the same way, such as qovery-operator-exporter.
+pub(crate) fn is_demo_operator_chart(chart: &str) -> bool {
+    let Some(version) = chart.strip_prefix(&format!("{DEMO_OPERATOR_CHART}-")) else {
+        return false;
+    };
+    let version = version.strip_prefix('v').unwrap_or(version);
+    let digits = version.len()
+        - version
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
+    digits > 0 && version[digits..].starts_with('.')
 }
 
 /// `demoKubeContext(clusterName)`.
@@ -251,7 +266,7 @@ impl<R: CommandRunner> LocalCommands<R> {
                 "--output",
                 "json",
             ]));
-            let (output, err) = self.runner.run_quiet(cancel, "helm", &list_args);
+            let (output, err) = self.runner.run_quiet_stdout(cancel, "helm", &list_args);
             if let Err(e) = err {
                 return Err(command_failed("helm list", &e));
             }
@@ -866,7 +881,7 @@ impl<R: CommandRunner> DemoLocal for LocalCommands<R> {
             "--filter",
             "^qovery$",
         ]));
-        let (output, err) = self.runner.run_quiet(cancel, "helm", &helm_args);
+        let (output, err) = self.runner.run_quiet_stdout(cancel, "helm", &helm_args);
         if let Err(e) = err {
             return Err(command_failed("helm list", &e));
         }
@@ -1087,17 +1102,18 @@ impl<R: CommandRunner> DemoDestroyLocal for LocalCommands<R> {
 
     /// `UninstallOperator`: removes every release of the qovery-operator chart from the kube context, and
     /// reports false when there was none, so a second run succeeds.
+    fn has_operator_release(&mut self, cancel: Cancel) -> Result<bool, DemoError> {
+        let releases = self.list_all_helm_releases(cancel)?;
+        Ok(releases
+            .iter()
+            .any(|r| is_demo_operator_chart(r.chart.as_deref().unwrap_or(""))))
+    }
+
     fn uninstall_operator(&mut self, cancel: Cancel) -> Result<bool, DemoError> {
         let releases = self.list_all_helm_releases(cancel)?;
-        let operator_chart_prefix = format!("{DEMO_OPERATOR_CHART}-");
         let mut removed = false;
         for release in releases {
-            if !release
-                .chart
-                .as_deref()
-                .unwrap_or("")
-                .starts_with(&operator_chart_prefix)
-            {
+            if !is_demo_operator_chart(release.chart.as_deref().unwrap_or("")) {
                 continue;
             }
             let mut uninstall_args = args(&[
@@ -1173,6 +1189,9 @@ pub(crate) mod tests {
             )
         }
         fn run_quiet(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult {
+            self.run(cancel, name, args)
+        }
+        fn run_quiet_stdout(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult {
             self.run(cancel, name, args)
         }
         fn run_silent(
@@ -1517,6 +1536,9 @@ pub(crate) mod tests {
             (Vec::new(), Ok(()))
         }
         fn run_quiet(&mut self, c: Cancel, n: &str, a: &[String]) -> RunResult {
+            self.run(c, n, a)
+        }
+        fn run_quiet_stdout(&mut self, c: Cancel, n: &str, a: &[String]) -> RunResult {
             self.run(c, n, a)
         }
         fn run_unlogged(&mut self, c: Cancel, n: &str, a: &[String]) -> RunResult {
@@ -1896,6 +1918,31 @@ pub(crate) mod tests {
             ]),
             l.runner.calls[1]
         );
+    }
+
+    #[test]
+    fn is_demo_operator_chart_matches_the_operator_chart_only() {
+        for (chart, want) in [
+            ("qovery-operator-1.2.3", true),
+            ("qovery-operator-v1.2.3", true),
+            ("qovery-operator-10.0.0-rc.1", true),
+            ("qovery-operator-exporter-1.0.0", false),
+            ("qovery-operator-1", false),
+            ("qovery-operator-", false),
+            ("qovery-1.2.3", false),
+            ("vcluster-0.20.0", false),
+        ] {
+            assert_eq!(want, is_demo_operator_chart(chart), "{chart}");
+        }
+    }
+
+    #[test]
+    fn uninstall_operator_keeps_charts_that_only_share_the_prefix() {
+        let mut l = existing(RecordingRunner::with_outputs(vec![Some(
+            r#"[{"name":"exporter","namespace":"qovery","chart":"qovery-operator-exporter-1.0.0"}]"#,
+        )]));
+        assert!(!l.uninstall_operator(Cancel::new()).unwrap());
+        assert_eq!(1, l.runner.calls.len());
     }
 
     #[test]

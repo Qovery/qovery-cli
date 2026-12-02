@@ -110,6 +110,7 @@ type demoDestroyLocal interface {
 	CheckDestroyDependencies(context.Context) error
 	DeleteK3dCluster(context.Context, string) error
 	TeardownLoopback(context.Context) error
+	HasOperatorRelease(context.Context) (bool, error)
 	UninstallOperator(context.Context) (bool, error)
 }
 
@@ -192,9 +193,21 @@ func (o *demoDestroyOrchestrator) destroyFromKubeContext(ctx context.Context, cf
 	}
 
 	o.phase(fmt.Sprintf("Uninstalling the Qovery Operator from kube context %q", cfg.KubeContext))
-	removed, err := o.local.UninstallOperator(ctx)
-	if err != nil {
-		return fmt.Errorf("cannot uninstall the Qovery Operator: %w", err)
+	var removed bool
+	if found {
+		removed, err = o.local.UninstallOperator(ctx)
+		if err != nil {
+			return fmt.Errorf("cannot uninstall the Qovery Operator: %w", err)
+		}
+	} else {
+		// Without the Qovery cluster, nothing ties the releases of this context to the demo: keep them.
+		exists, err := o.local.HasOperatorRelease(ctx)
+		if err != nil {
+			return fmt.Errorf("cannot uninstall the Qovery Operator: %w", err)
+		}
+		if exists {
+			return fmt.Errorf("no Qovery cluster %q exists in the current organization, so the Qovery Operator of kube context %q may belong to another cluster and was not uninstalled", cfg.ClusterName, cfg.KubeContext)
+		}
 	}
 	if removed {
 		_, _ = fmt.Fprintf(o.out, "The Qovery Operator was removed from kube context %q.\n", cfg.KubeContext)
@@ -254,7 +267,7 @@ func (l *demoLocalCommands) UninstallOperator(ctx context.Context) (bool, error)
 	}
 	removed := false
 	for _, release := range releases {
-		if !strings.HasPrefix(release.Chart, demoOperatorComponentKey+"-") {
+		if !isDemoOperatorChart(release.Chart) {
 			continue
 		}
 		args := append([]string{"uninstall", release.Name, "--namespace", release.Namespace}, l.helmTarget()...)
@@ -265,6 +278,31 @@ func (l *demoLocalCommands) UninstallOperator(ctx context.Context) (bool, error)
 		removed = true
 	}
 	return removed, nil
+}
+
+func (l *demoLocalCommands) HasOperatorRelease(ctx context.Context) (bool, error) {
+	releases, err := l.listAllHelmReleases(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, release := range releases {
+		if isDemoOperatorChart(release.Chart) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// isDemoOperatorChart tells whether a `helm list` chart field (`<name>-<version>`) is the Operator chart, and not
+// another chart whose name starts the same way, such as qovery-operator-exporter.
+func isDemoOperatorChart(chart string) bool {
+	version, found := strings.CutPrefix(chart, demoOperatorComponentKey+"-")
+	if !found {
+		return false
+	}
+	version = strings.TrimPrefix(version, "v")
+	digits := len(version) - len(strings.TrimLeft(version, "0123456789"))
+	return digits > 0 && digits < len(version) && version[digits] == '.'
 }
 
 // demoHelmListPageSize is the default of `helm list --max`; `--max 0` returns a server default, not every release.
@@ -283,7 +321,7 @@ func (l *demoLocalCommands) listAllHelmReleases(ctx context.Context) ([]demoHelm
 		args := append([]string{"list"}, l.helmTarget()...)
 		args = append(args, "--all-namespaces", "--deployed", "--failed", "--pending", "--superseded", "--uninstalling",
 			"--max", strconv.Itoa(demoHelmListPageSize), "--offset", strconv.Itoa(len(all)), "--output", "json")
-		output, err := l.runner.RunQuiet(ctx, "helm", args...)
+		output, err := l.runner.RunQuietStdout(ctx, "helm", args...)
 		if err != nil {
 			return nil, commandFailed("helm list", err)
 		}

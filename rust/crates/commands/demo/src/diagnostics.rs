@@ -405,6 +405,9 @@ mod tests {
         fn run_quiet(&mut self, c: Cancel, name: &str, args: &[String]) -> RunResult {
             self.record(c, Duration::ZERO, "quiet", name, args)
         }
+        fn run_quiet_stdout(&mut self, c: Cancel, name: &str, args: &[String]) -> RunResult {
+            self.record(c, Duration::ZERO, "quiet", name, args)
+        }
         fn run_unlogged(&mut self, c: Cancel, name: &str, args: &[String]) -> RunResult {
             self.record(c, Duration::ZERO, "unlogged", name, args)
         }
