@@ -31,19 +31,22 @@ var demoDestroyCmd = &cobra.Command{
 	Use:   "destroy",
 	Short: "Remove the local demo cluster",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
-		utils.Capture(cmd)
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		context.AfterFunc(ctx, stop)
-		err := runDemoDestroy(ctx, cmd)
-		stop()
-		if err != nil {
-			utils.CaptureWithEvent(cmd, utils.EndOfExecutionErrorEventName)
-			utils.PrintlnError(err)
-			os.Exit(1)
-		}
-		utils.CaptureWithEvent(cmd, utils.EndOfExecutionEventName)
-	},
+	Run:   runDemoDestroyCommand,
+}
+
+// runDemoDestroyCommand runs `qovery demo destroy` and `qovery admin demo destroy`.
+func runDemoDestroyCommand(cmd *cobra.Command, _ []string) {
+	utils.Capture(cmd)
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	err := runDemoDestroy(ctx, cmd)
+	stop()
+	if err != nil {
+		utils.CaptureWithEvent(cmd, utils.EndOfExecutionErrorEventName)
+		utils.PrintlnError(err)
+		os.Exit(1)
+	}
+	utils.CaptureWithEvent(cmd, utils.EndOfExecutionEventName)
 }
 
 func runDemoDestroy(ctx context.Context, cmd *cobra.Command) error {
@@ -95,13 +98,6 @@ func init() {
 		false,
 		"Also delete the Qovery cluster, its environments, and its Operator association",
 	)
-	demoDestroyCmd.Flags().StringVar(&demoDestroyKubeContext, "kube-context", "", "Uninstall the Qovery Operator from this existing kube context instead of deleting a local k3d cluster; the kube cluster is kept")
-	demoDestroyCmd.Flags().StringVar(&demoDestroyKubeconfig, "kubeconfig", "", "The kubeconfig file holding --kube-context (default: the kubectl and helm default)")
-	demoDestroyCmd.Flags().StringVar(&demoDestroyOrganizationID, "organization-id", "", "The organization ID (default: the current context organization)")
-	// The existing kube context mode is for the Qovery team (qovery-local-stack), so its flags stay out of the help.
-	for _, name := range []string{"kube-context", "kubeconfig", "organization-id"} {
-		_ = demoDestroyCmd.Flags().MarkHidden(name)
-	}
 	demoCmd.AddCommand(demoDestroyCmd)
 }
 

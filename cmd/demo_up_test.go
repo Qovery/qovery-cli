@@ -1744,16 +1744,23 @@ func (r *lookPathRecordingDemoRunner) LookPath(name string) error {
 	return nil
 }
 
-func TestDemoKubeContextFlagsAreHiddenFromTheHelp(t *testing.T) {
-	for cmd, names := range map[*cobra.Command][]string{
-		demoUpCmd:      {"kube-context", "kubeconfig", "organization-id", "skip-catalog"},
-		demoDestroyCmd: {"kube-context", "kubeconfig", "organization-id"},
-	} {
-		for _, name := range names {
-			flag := cmd.Flags().Lookup(name)
-			if assert.NotNil(t, flag, name) {
-				assert.True(t, flag.Hidden, "%s %s", cmd.Name(), name)
-			}
+func TestDemoPublicCommandsHaveNoKubeContextFlags(t *testing.T) {
+	for _, cmd := range []*cobra.Command{demoUpCmd, demoDestroyCmd} {
+		for _, name := range []string{"kube-context", "kubeconfig", "organization-id", "skip-catalog"} {
+			assert.Nil(t, cmd.Flags().Lookup(name), "%s %s", cmd.Name(), name)
 		}
+	}
+}
+
+func TestAdminDemoCommandsRequireAKubeContext(t *testing.T) {
+	for cmd, names := range map[*cobra.Command][]string{
+		adminDemoUpCmd:      {"cluster-name", "debug", "kube-context", "kubeconfig", "organization-id", "skip-catalog"},
+		adminDemoDestroyCmd: {"cluster-name", "delete-qovery-config", "kube-context", "kubeconfig", "organization-id"},
+	} {
+		assert.True(t, cmd.Parent() == adminDemoCmd, cmd.Name())
+		for _, name := range names {
+			assert.NotNil(t, cmd.Flags().Lookup(name), "%s %s", cmd.Name(), name)
+		}
+		assert.Equal(t, []string{"true"}, cmd.Flags().Lookup("kube-context").Annotations[cobra.BashCompOneRequiredFlag], cmd.Name())
 	}
 }

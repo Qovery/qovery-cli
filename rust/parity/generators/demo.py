@@ -282,17 +282,24 @@ case("up rerun with an up-to-date configuration, deployment in progress", RERUN 
     status=status_route("demo-1", "DEPLOYING", "READY", "DEPLOYED"), deploy=deploy_route("demo-1", "DEPLOYMENT_QUEUED")),
     ignore=["stdout"], timeout=60)
 
-# --- existing kube context (`--kube-context`): only helm and kubectl are on the PATH ---
+# --- existing kube context (`admin demo up|destroy --kube-context`): only helm and kubectl are on the PATH ---
+# the public `demo up` and `demo destroy` must reject these flags, as on main
+case("public up rejects --kube-context", ["demo", "up", "--kube-context", "vcluster_qls-a"])
+case("public up rejects --skip-catalog", ["demo", "up", "--skip-catalog"])
+case("public up rejects --organization-id", ["demo", "up", "--organization-id", "org-1"])
+case("public destroy rejects --kube-context", ["demo", "destroy", "--kube-context", "vcluster_qls-a"])
+case("admin demo --help", ["admin", "demo", "--help"])
+case("admin demo up --help", ["admin", "demo", "up", "--help"])
+case("admin demo destroy --help", ["admin", "demo", "destroy", "--help"])
 KUBE = ["--kube-context", "vcluster_qls-a", "--kubeconfig", "/kube/qls-a.yaml"]
-KUBE_UP = ["demo", "up", "-c", "my-demo"] + KUBE
+KUBE_UP = ["admin", "demo", "up", "-c", "my-demo"] + KUBE
 LOCAL_KUBE = {
     "FAKE_HELM_LIST": "[]",
     "FAKE_HELM_UPGRADE": "Release \"qovery-operator\" has been upgraded.",
     "FAKE_KUBECTL": J({"items": [{"metadata": {"name": "qovery-operator"}}]}),
 }
 NO_ORG = {"organization_id": "", "organization_name": ""}
-case("up --kubeconfig without --kube-context", ["demo", "up", "-c", "my-demo", "--kubeconfig", "/kube/qls-a.yaml"], env=env(),
-     ignore=["stderr"])
+case("admin up without --kube-context", ["admin", "demo", "up", "-c", "my-demo", "--kubeconfig", "/kube/qls-a.yaml"], env=env())
 case("up --kube-context without organization never prompts", KUBE_UP, env=env(path=BIN_HELM_KUBECTL), context=NO_ORG,
      ignore=["stderr"])
 case("up --kube-context without helm", KUBE_UP, env=env(path="/nonexistent"), fixtures=[UPLOAD_OK], ignore=UP_FAIL)
@@ -304,13 +311,11 @@ case("up --kube-context --skip-catalog", KUBE_UP + ["--skip-catalog"], env=env(L
      fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
 case("up --kube-context --organization-id without organization", KUBE_UP + ["--organization-id", "org-1"],
      env=env(LOCAL_KUBE, path=BIN_HELM_KUBECTL), context=NO_ORG, fixtures=api_ok(), ignore=["stdout"])
-case("up --skip-catalog on k3d", RERUN + ["--skip-catalog"], env=env(LOCAL_RERUN),
-     fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
 
 OPERATOR_RELEASES = J([{"name": "qovery-operator", "namespace": "qovery", "chart": "qovery-operator-1.2.3"},
                        {"name": "vcluster", "namespace": "qls", "chart": "vcluster-0.20.0"}])
-KUBE_DESTROY = ["demo", "destroy", "-c", "my-demo"] + KUBE
-case("destroy --kubeconfig without --kube-context", ["demo", "destroy", "-c", "my-demo", "--kubeconfig", "/kube/qls-a.yaml"], env=env())
+KUBE_DESTROY = ["admin", "demo", "destroy", "-c", "my-demo"] + KUBE
+case("admin destroy without --kube-context", ["admin", "demo", "destroy", "-c", "my-demo", "--kubeconfig", "/kube/qls-a.yaml"], env=env())
 case("destroy --kube-context without helm", KUBE_DESTROY, env=env(path=BIN_DOCKER_ONLY))
 case("destroy --kube-context uninstalls the Operator", KUBE_DESTROY, env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY),
      fixtures=[CLUSTERS])
@@ -324,14 +329,14 @@ case("destroy --kube-context invalid release list", KUBE_DESTROY, env=env({"FAKE
 case("destroy --kube-context -d helm uninstall fails", KUBE_DESTROY + ["-d"],
      env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES, "FAKE_HELM_UNINSTALL": "Error: timed out", "FAKE_HELM_UNINSTALL_EXIT": "1"}, path=BIN_HELM_ONLY),
      fixtures=[CLUSTERS, DELETE_OK])
-case("destroy --kube-context refuses a cluster that is not a demo", ["demo", "destroy", "-c", "production"] + KUBE,
+case("destroy --kube-context refuses a cluster that is not a demo", ["admin", "demo", "destroy", "-c", "production"] + KUBE,
      env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY), fixtures=[CLUSTERS])
 case("destroy --kube-context lookup fails", KUBE_DESTROY, env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY),
      fixtures=[{"method": "GET", "path": "/organization/org-1/cluster", "status": 503, "body": {"message": "down"}}])
 case("destroy --kube-context without organization never prompts", KUBE_DESTROY, env=env(path=BIN_HELM_ONLY), context=NO_ORG)
 case("destroy --kube-context -d deletes the Qovery cluster", KUBE_DESTROY + ["-d"], env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY),
      fixtures=[CLUSTERS, DELETE_OK])
-case("destroy --kube-context -d cluster missing in Qovery", ["demo", "destroy", "-c", "other", "-d"] + KUBE,
+case("destroy --kube-context -d cluster missing in Qovery", ["admin", "demo", "destroy", "-c", "other", "-d"] + KUBE,
      env=env({"FAKE_HELM_LIST": "[]"}, path=BIN_HELM_ONLY), fixtures=[CLUSTERS])
 case("destroy --kube-context -d lookup fails", KUBE_DESTROY + ["-d"], env=env({"FAKE_HELM_LIST": OPERATOR_RELEASES}, path=BIN_HELM_ONLY),
      fixtures=[{"method": "GET", "path": "/organization/org-1/cluster", "status": 503, "body": {"message": "down"}}])

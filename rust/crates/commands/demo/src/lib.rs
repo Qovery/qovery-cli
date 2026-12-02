@@ -37,7 +37,6 @@ pub fn command() -> Command {
         .subcommand(up())
 }
 
-/// The existing kube context flags are for the Qovery team (qovery-local-stack), so they stay out of the help.
 fn up() -> Command {
     Command::new("up")
         .short("Create a local k3d cluster running the Qovery Operator and Engine v2")
@@ -48,22 +47,6 @@ fn up() -> Command {
                 .default_value(format!("local-demo-{}", demo_safe_username())),
         )
         .flag(Flag::bool("debug", "Enable debug mode"))
-        .flag(Flag::string(
-            "kube-context",
-            "Install the Qovery Operator into this existing kube context instead of creating a local k3d cluster; never prompts",
-        ).hidden())
-        .flag(Flag::string(
-            "kubeconfig",
-            "The kubeconfig file holding --kube-context (default: the kubectl and helm default)",
-        ).hidden())
-        .flag(Flag::string(
-            "organization-id",
-            "The organization ID (default: the current context organization)",
-        ).hidden())
-        .flag(Flag::bool(
-            "skip-catalog",
-            "Do not deploy the platform catalog once the Qovery Operator is connected",
-        ).hidden())
         .run(run_up)
 }
 
@@ -83,19 +66,70 @@ fn destroy() -> Command {
             )
             .short('d'),
         )
-        .flag(Flag::string(
-            "kube-context",
-            "Uninstall the Qovery Operator from this existing kube context instead of deleting a local k3d cluster; the kube cluster is kept",
-        ).hidden())
-        .flag(Flag::string(
-            "kubeconfig",
-            "The kubeconfig file holding --kube-context (default: the kubectl and helm default)",
-        ).hidden())
-        .flag(Flag::string(
-            "organization-id",
-            "The organization ID (default: the current context organization)",
-        ).hidden())
         .run(run_destroy)
+}
+
+/// `qovery admin demo up` and `qovery admin demo destroy`: the existing kube context mode, for the Qovery team
+/// (qovery-local-stack). It stays under the hidden admin command so that the public `demo up` and `demo destroy`
+/// keep their flags and behavior.
+pub fn admin_commands() -> Vec<Command> {
+    let cluster_name = format!("local-demo-{}", demo_safe_username());
+    vec![
+        Command::new("up")
+            .short("Install the Qovery Operator into an existing kube context, without prompting")
+            .args(ArgsRule::NoArgs)
+            .flag(
+                Flag::string("cluster-name", "The name of the Qovery cluster to create or reuse")
+                    .short('c')
+                    .default_value(cluster_name.clone()),
+            )
+            .flag(Flag::bool("debug", "Enable debug mode"))
+            .flag(
+                Flag::string("kube-context", "The kube context to install the Qovery Operator into")
+                    .required(),
+            )
+            .flag(Flag::string(
+                "kubeconfig",
+                "The kubeconfig file holding --kube-context (default: the kubectl and helm default)",
+            ))
+            .flag(Flag::string(
+                "organization-id",
+                "The organization ID (default: the current context organization)",
+            ))
+            .flag(Flag::bool(
+                "skip-catalog",
+                "Do not deploy the platform catalog once the Qovery Operator is connected",
+            ))
+            .run(run_up),
+        Command::new("destroy")
+            .short("Remove the Qovery Operator from an existing kube context, and keep the kube cluster")
+            .args(ArgsRule::NoArgs)
+            .flag(
+                Flag::string("cluster-name", "The name of the Qovery cluster")
+                    .short('c')
+                    .default_value(cluster_name),
+            )
+            .flag(
+                Flag::bool(
+                    "delete-qovery-config",
+                    "Also delete the Qovery cluster, its environments, and its Operator association",
+                )
+                .short('d'),
+            )
+            .flag(
+                Flag::string("kube-context", "The kube context to remove the Qovery Operator from")
+                    .required(),
+            )
+            .flag(Flag::string(
+                "kubeconfig",
+                "The kubeconfig file holding --kube-context (default: the kubectl and helm default)",
+            ))
+            .flag(Flag::string(
+                "organization-id",
+                "The organization ID (default: the current context organization)",
+            ))
+            .run(run_destroy),
+    ]
 }
 
 fn run_demo(ctx: &Ctx) {
@@ -641,6 +675,38 @@ fn run_demo_destroy(cancel: Cancel, ctx: &Ctx) -> Result<(), DemoError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn flag_names(c: &Command) -> Vec<&str> {
+        c.flags.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn public_demo_commands_have_no_kube_context_flags() {
+        let demo = command();
+        for c in &demo.children {
+            for name in [
+                "kube-context",
+                "kubeconfig",
+                "organization-id",
+                "skip-catalog",
+            ] {
+                assert!(!flag_names(c).contains(&name), "{} {name}", c.name());
+            }
+        }
+    }
+
+    #[test]
+    fn admin_demo_commands_require_a_kube_context() {
+        let commands = admin_commands();
+        assert_eq!(
+            vec!["up", "destroy"],
+            commands.iter().map(Command::name).collect::<Vec<_>>()
+        );
+        for c in &commands {
+            let kube_context = c.flags.iter().find(|f| f.name == "kube-context").unwrap();
+            assert!(kube_context.required, "{}", c.name());
+        }
+    }
 
     #[test]
     fn new_attempt_uses_uuid_v7() {

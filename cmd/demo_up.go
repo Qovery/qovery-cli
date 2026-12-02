@@ -70,41 +70,44 @@ var demoUpCmd = &cobra.Command{
 	Use:   "up",
 	Short: "Create a local k3d cluster running the Qovery Operator and Engine v2",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
-		attempt := newDemoAttempt()
-		attempt.capture(cmd, utils.DefaultEventName, utils.CommandExecutionProperties{})
+	Run:   runDemoUpCommand,
+}
 
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		context.AfterFunc(ctx, stop)
-		err := runDemoUp(ctx, cmd, &demoAttemptTelemetry{attempt: attempt, command: cmd}, attempt.id)
-		stop()
-		if err != nil && (attempt.canceled || errors.Is(err, errDemoInterrupted)) {
-			attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{
-				Result: demoPhaseResultCanceled,
-				Phase:  attempt.failedPhase,
-			})
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nDemo installation interrupted.")
-			os.Exit(130)
-		}
-		if err != nil {
-			errorCode, safeMessage := demoFailureDetails(err)
-			attempt.capture(
-				cmd,
-				utils.EndOfExecutionErrorEventName,
-				utils.CommandExecutionProperties{
-					Result:           "failed",
-					Phase:            attempt.failedPhase,
-					ErrorCode:        errorCode,
-					SafeErrorMessage: safeMessage,
-				},
-			)
-			attempt.printFailureSummary(cmd, safeMessage)
-			utils.PrintlnError(err)
-			os.Exit(1)
-		}
+// runDemoUpCommand runs `qovery demo up` and `qovery admin demo up`.
+func runDemoUpCommand(cmd *cobra.Command, _ []string) {
+	attempt := newDemoAttempt()
+	attempt.capture(cmd, utils.DefaultEventName, utils.CommandExecutionProperties{})
 
-		attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{Result: "succeeded"})
-	},
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	err := runDemoUp(ctx, cmd, &demoAttemptTelemetry{attempt: attempt, command: cmd}, attempt.id)
+	stop()
+	if err != nil && (attempt.canceled || errors.Is(err, errDemoInterrupted)) {
+		attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{
+			Result: demoPhaseResultCanceled,
+			Phase:  attempt.failedPhase,
+		})
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nDemo installation interrupted.")
+		os.Exit(130)
+	}
+	if err != nil {
+		errorCode, safeMessage := demoFailureDetails(err)
+		attempt.capture(
+			cmd,
+			utils.EndOfExecutionErrorEventName,
+			utils.CommandExecutionProperties{
+				Result:           "failed",
+				Phase:            attempt.failedPhase,
+				ErrorCode:        errorCode,
+				SafeErrorMessage: safeMessage,
+			},
+		)
+		attempt.printFailureSummary(cmd, safeMessage)
+		utils.PrintlnError(err)
+		os.Exit(1)
+	}
+
+	attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{Result: "succeeded"})
 }
 
 func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, diagnosticID string) error {
@@ -238,14 +241,6 @@ func init() {
 	demoClusterName = "local-demo-" + demoSafeUsername()
 	demoUpCmd.Flags().StringVarP(&demoClusterName, "cluster-name", "c", demoClusterName, "The name of the local demo cluster")
 	demoUpCmd.Flags().BoolVar(&demoDebug, "debug", false, "Enable debug mode")
-	demoUpCmd.Flags().StringVar(&demoTargetKubeContext, "kube-context", "", "Install the Qovery Operator into this existing kube context instead of creating a local k3d cluster; never prompts")
-	demoUpCmd.Flags().StringVar(&demoKubeconfig, "kubeconfig", "", "The kubeconfig file holding --kube-context (default: the kubectl and helm default)")
-	demoUpCmd.Flags().StringVar(&demoOrganizationID, "organization-id", "", "The organization ID (default: the current context organization)")
-	demoUpCmd.Flags().BoolVar(&demoSkipCatalog, "skip-catalog", false, "Do not deploy the platform catalog once the Qovery Operator is connected")
-	// The existing kube context mode is for the Qovery team (qovery-local-stack), so its flags stay out of the help.
-	for _, name := range []string{"kube-context", "kubeconfig", "organization-id", "skip-catalog"} {
-		_ = demoUpCmd.Flags().MarkHidden(name)
-	}
 	demoCmd.AddCommand(demoUpCmd)
 }
 
