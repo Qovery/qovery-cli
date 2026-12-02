@@ -1100,8 +1100,7 @@ impl<R: CommandRunner> DemoDestroyLocal for LocalCommands<R> {
         Ok(())
     }
 
-    /// `UninstallOperator`: removes every release of the qovery-operator chart from the kube context, and
-    /// reports false when there was none, so a second run succeeds.
+    /// `HasOperatorRelease`: whether the kube context has a release of the qovery-operator chart.
     fn has_operator_release(&mut self, cancel: Cancel) -> Result<bool, DemoError> {
         let releases = self.list_all_helm_releases(cancel)?;
         Ok(releases
@@ -1109,6 +1108,8 @@ impl<R: CommandRunner> DemoDestroyLocal for LocalCommands<R> {
             .any(|r| is_demo_operator_chart(r.chart.as_deref().unwrap_or(""))))
     }
 
+    /// `UninstallOperator`: removes every release of the qovery-operator chart from the kube context, and
+    /// reports false when there was none, so a second run succeeds.
     fn uninstall_operator(&mut self, cancel: Cancel) -> Result<bool, DemoError> {
         let releases = self.list_all_helm_releases(cancel)?;
         let mut removed = false;

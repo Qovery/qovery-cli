@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -747,7 +748,10 @@ func (r *demoExecRunner) executeOutput(ctx context.Context, visible bool, logOut
 	command.Stderr = command.Stdout
 	var stdout bytes.Buffer
 	if stdoutOnly {
-		command.Stdout = io.MultiWriter(append(writers, &stdout)...)
+		// Two pipes mean two copying goroutines: the shared writers must not be written at once.
+		combined := &demoLockedWriter{writer: io.MultiWriter(writers...)}
+		command.Stdout = io.MultiWriter(combined, &stdout)
+		command.Stderr = combined
 	}
 	err := command.Run()
 	if err != nil && !streamOutput && !silent && r.out != nil {
@@ -760,6 +764,18 @@ func (r *demoExecRunner) executeOutput(ctx context.Context, visible bool, logOut
 		return stdout.Bytes(), err
 	}
 	return output.Bytes(), err
+}
+
+// demoLockedWriter serializes writes coming from several goroutines.
+type demoLockedWriter struct {
+	mu     sync.Mutex
+	writer io.Writer
+}
+
+func (w *demoLockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writer.Write(p)
 }
 
 type demoLocalCommands struct {

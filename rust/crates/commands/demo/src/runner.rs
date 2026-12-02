@@ -402,13 +402,14 @@ fn spawn_supervised(
         }
     };
 
-    // Each chunk says whether it came from stdout; the channel closes once every pipe is closed.
+    // Each chunk says whether it is kept apart as stdout, which only happens with `stdout_only`; the channel closes
+    // once every pipe is closed.
     let (tx, rx) = mpsc::channel::<(bool, Vec<u8>)>();
     if let Some(mut stderr_reader) = stderr_reader {
         let tx = tx.clone();
         std::thread::spawn(move || forward(&mut stderr_reader, false, &tx));
     }
-    std::thread::spawn(move || forward(&mut reader, true, &tx));
+    std::thread::spawn(move || forward(&mut reader, stdout_only, &tx));
 
     // Returning drops `rx`: what an orphaned grandchild may still write past `WaitDelay` is discarded.
     supervise(cancel, deadline, &mut child, &rx, writers, wait_delay)

@@ -206,7 +206,7 @@ func (o *demoDestroyOrchestrator) destroyFromKubeContext(ctx context.Context, cf
 			return fmt.Errorf("cannot uninstall the Qovery Operator: %w", err)
 		}
 		if exists {
-			return fmt.Errorf("no Qovery cluster %q exists in the current organization, so the Qovery Operator of kube context %q may belong to another cluster and was not uninstalled", cfg.ClusterName, cfg.KubeContext)
+			return fmt.Errorf("no Qovery cluster %q exists in the current organization, so the Qovery Operator of kube context %q may belong to another cluster and was not uninstalled; if no cluster uses it, remove it with `helm uninstall` in that kube context", cfg.ClusterName, cfg.KubeContext)
 		}
 	}
 	if removed {

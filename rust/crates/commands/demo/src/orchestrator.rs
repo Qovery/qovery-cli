@@ -783,7 +783,7 @@ impl<A: DemoDestroyApi, L: DemoDestroyLocal> DestroyOrchestrator<A, L> {
                 .map_err(|e| e.prefixed("cannot uninstall the Qovery Operator"))?;
             if exists {
                 return Err(DemoError::new(format!(
-                    "no Qovery cluster {} exists in the current organization, so the Qovery Operator of kube context {kube_context} may belong to another cluster and was not uninstalled",
+                    "no Qovery cluster {} exists in the current organization, so the Qovery Operator of kube context {kube_context} may belong to another cluster and was not uninstalled; if no cluster uses it, remove it with `helm uninstall` in that kube context",
                     quote(&cfg.cluster_name)
                 )));
             }

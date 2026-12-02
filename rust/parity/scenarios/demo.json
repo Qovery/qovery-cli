@@ -9501,6 +9501,10 @@
    ],
    "env": {
     "PATH": "$PARITY/fake-tools/all"
+   },
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--kube-context must not be empty"
    }
   },
   {
@@ -9516,6 +9520,10 @@
    ],
    "env": {
     "PATH": "$PARITY/fake-tools/all"
+   },
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--kube-context must not be empty"
    }
   },
   {
@@ -9753,7 +9761,11 @@
    "ignore": [
     "stderr",
     "requests"
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--kube-context vcluster_qls-a --kubeconfig '/kube/qls-a.yaml'`"
+   }
   },
   {
    "name": "up --kube-context helm warning on stderr",
@@ -9769,6 +9781,9 @@
     "/kube/qls-a.yaml",
     "--skip-catalog"
    ],
+   "expect": {
+    "exit": 0
+   },
    "env": {
     "PATH": "$PARITY/fake-tools/helm-kubectl",
     "FAKE_HELM_LIST": "[]",
@@ -10457,6 +10472,10 @@
     "FAKE_K3D_CLUSTER_LIST": "[{\"name\":\"my-demo\"},{\"name\":\"other\"}]",
     "FAKE_K3D_REGISTRY_LIST": "[{\"name\":\"k3d-qovery-registry.lan\"}]",
     "FAKE_DOCKER_INSPECT": "[{\"NetworkSettings\":{\"Networks\":{\"k3d-my-demo\":{\"DNSNames\":[\"qovery-registry.lan\"]}}}}]"
+   },
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--kube-context must not be empty"
    }
   },
   {
@@ -10472,8 +10491,12 @@
     "--kubeconfig",
     "/kube/qls-a.yaml"
    ],
+   "expect": {
+    "exit": 0
+   },
    "env": {
     "PATH": "$PARITY/fake-tools/helm-only",
+    "FAKE_HELM_UNINSTALL_EXIT_2": "1",
     "FAKE_HELM_LIST": "[{\"name\":\"qovery-operator\",\"namespace\":\"qovery\",\"chart\":\"qovery-operator-1.2.3\"},{\"name\":\"exporter\",\"namespace\":\"qovery\",\"chart\":\"qovery-operator-exporter-1.0.0\"}]"
    },
    "fixtures": [
@@ -10533,6 +10556,9 @@
     "--kubeconfig",
     "/kube/qls-a.yaml"
    ],
+   "expect": {
+    "exit": 0
+   },
    "env": {
     "PATH": "$PARITY/fake-tools/helm-only",
     "FAKE_HELM_LIST": "[{\"name\":\"qovery-operator\",\"namespace\":\"qovery\",\"chart\":\"qovery-operator-1.2.3\"},{\"name\":\"vcluster\",\"namespace\":\"qls\",\"chart\":\"vcluster-0.20.0\"}]",
