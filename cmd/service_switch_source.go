@@ -28,9 +28,12 @@ var switchSourceDockerfilePath string
 var switchSourceGitProvider string
 var switchSourceGitTokenId string
 var switchSourceDeploy bool
+var switchSourceAutoDeploy bool
+var switchSourceAutoPreview bool
 
 var switchSourceImageFlags = []string{"image-registry", "image-name", "image-tag"}
 var switchSourceGitFlags = []string{"git-repository", "git-branch", "git-root-path", "dockerfile-path", "git-provider", "git-token-id"}
+var switchSourceTriggerFlags = []string{"auto-deploy", "auto-preview"}
 
 var gitProviderByHost = map[string]qovery.GitProviderEnum{
 	"github.com":    qovery.GITPROVIDERENUM_GITHUB,
@@ -42,31 +45,35 @@ var serviceSwitchSourceCmd = &cobra.Command{
 	Use:   "switch-source",
 	Short: "Switch a service between a Git repository and a container image",
 	Long: `Switch an application, a container, a cronjob or a lifecycle job between a Git repository and a container image.
-The service keeps its id and its other settings. The switch does not deploy: the next deployment uses the new source.`,
+The service keeps its id and its other settings. The switch does not deploy: the next deployment uses the new source.
+Auto-deploy and previews keep their stored values, but auto-deploy is turned off for an application switched to an image.
+Choose them in the same switch with --auto-deploy and --auto-preview; turn one off with --auto-deploy=false or --auto-preview=false.`,
 	Example: `  qovery service switch-source --application web --image-registry docker-hub --image-name acme/web --image-tag 1.4.2
-  qovery service switch-source --container api --git-repository https://github.com/acme/api --git-branch main --deploy --watch`,
+  qovery service switch-source --container api --git-repository https://github.com/acme/api --git-branch main --deploy --watch
+  qovery service switch-source --cronjob nightly --git-repository https://github.com/acme/jobs --auto-deploy --auto-preview=false`,
 	Run: func(cmd *cobra.Command, args []string) {
 		utils.Capture(cmd)
 
-		checkError(validateSwitchSourceFlags(cmd))
+		checkError(validateSwitchSourceFlags(cmd, args))
 		client := utils.GetQoveryClientPanicInCaseOfError()
 		organizationId, _, envId, err := getOrganizationProjectEnvironmentContextResourcesIds(client)
 		checkError(err)
 
+		triggers := newSwitchedTriggers(cmd)
 		switch {
 		case switchSourceApplication != "":
-			switchApplicationSource(client, organizationId, envId)
+			switchApplicationSource(client, organizationId, envId, triggers)
 		case switchSourceContainer != "":
-			switchContainerSource(client, organizationId, envId)
+			switchContainerSource(client, organizationId, envId, triggers)
 		case switchSourceCronjob != "":
-			switchJobSource(client, organizationId, envId, "Cronjob", switchSourceCronjob, ListCronjobs)
+			switchJobSource(client, organizationId, envId, triggers, "Cronjob", switchSourceCronjob, ListCronjobs)
 		default:
-			switchJobSource(client, organizationId, envId, "Lifecycle", switchSourceLifecycle, ListLifecycleJobs)
+			switchJobSource(client, organizationId, envId, triggers, "Lifecycle", switchSourceLifecycle, ListLifecycleJobs)
 		}
 	},
 }
 
-func validateSwitchSourceFlags(cmd *cobra.Command) error {
+func validateSwitchSourceFlags(cmd *cobra.Command, args []string) error {
 	services := 0
 	for _, name := range []string{switchSourceApplication, switchSourceContainer, switchSourceCronjob, switchSourceLifecycle} {
 		if name != "" {
@@ -95,6 +102,9 @@ func validateSwitchSourceFlags(cmd *cobra.Command) error {
 		return fmt.Errorf("--git-provider must be GITHUB, GITLAB or BITBUCKET")
 	case watchFlag && !switchSourceDeploy:
 		return fmt.Errorf("--watch only applies with --deploy")
+	// pflag reads "--auto-preview false" as the trigger on, followed by an argument
+	case len(args) > 0 && changedFlags(cmd, switchSourceTriggerFlags) > 0:
+		return fmt.Errorf("unexpected argument %s: turn a trigger off with --auto-deploy=false or --auto-preview=false", args[0])
 	}
 
 	return nil
@@ -241,11 +251,38 @@ func (source switchedSource) switchedCommit() string {
 	return utils.LatestCommitKeyword
 }
 
+// switchedTriggers are --auto-deploy and --auto-preview: nil when the flag is not given.
+type switchedTriggers struct {
+	autoDeploy  *bool
+	autoPreview *bool
+}
+
+func newSwitchedTriggers(cmd *cobra.Command) switchedTriggers {
+	var triggers switchedTriggers
+	if cmd.Flags().Changed("auto-deploy") {
+		triggers.autoDeploy = &switchSourceAutoDeploy
+	}
+	if cmd.Flags().Changed("auto-preview") {
+		triggers.autoPreview = &switchSourceAutoPreview
+	}
+	return triggers
+}
+
+func (triggers switchedTriggers) replaceStored(autoDeploy *qovery.NullableBool, autoPreview **bool) {
+	if triggers.autoDeploy != nil {
+		autoDeploy.Set(triggers.autoDeploy)
+	}
+	if triggers.autoPreview != nil {
+		*autoPreview = triggers.autoPreview
+	}
+}
+
 // applicationSwitchRequest keeps the stored fields but the flat Git ones, which the API refuses with an image
-// source and could take as a second change with a Git one. auto_deploy and auto_preview are sent as stored, but
-// auto_deploy is false with an image: the API refuses true there. gpu, icon_uri and cpu_architecture, absent from
-// the update request, are copied: q-core resets them when left out.
-func applicationSwitchRequest(application *qovery.Application, source switchedSource) (qovery.ApplicationEditRequest, error) {
+// source and could take as a second change with a Git one. auto_deploy and auto_preview are sent as stored, or as
+// --auto-deploy and --auto-preview give them; without --auto-deploy, auto_deploy is false with an image: the API
+// refuses true there. gpu, icon_uri and cpu_architecture, absent from the update request, are copied: q-core resets
+// them when left out.
+func applicationSwitchRequest(application *qovery.Application, source switchedSource, triggers switchedTriggers) (qovery.ApplicationEditRequest, error) {
 	req, err := applicationEditRequest(application, "")
 	req.Source = source.containerSource()
 	req.GitRepository = nil
@@ -253,24 +290,27 @@ func applicationSwitchRequest(application *qovery.Application, source switchedSo
 	if source.git == nil {
 		req.AutoDeploy = *qovery.NewNullableBool(qovery.PtrBool(false))
 	}
+	triggers.replaceStored(&req.AutoDeploy, &req.AutoPreview)
 	req.Gpu, req.IconUri = application.Gpu, storedIconUri(application.IconUri)
 	req.CpuArchitecture = storedCpuArchitecture(application.CpuArchitecture)
 	return req, err
 }
 
-func containerSwitchRequest(container *qovery.ContainerResponse, source switchedSource) qovery.ContainerRequest {
+func containerSwitchRequest(container *qovery.ContainerResponse, source switchedSource, triggers switchedTriggers) qovery.ContainerRequest {
 	req := containerEditRequest(container, container.ImageName, container.Tag)
 	req.RegistryId, req.ImageName, req.Tag = nil, nil, nil
 	req.Ports = storedPorts(container.Ports)
 	req.Source = source.containerSource()
+	triggers.replaceStored(&req.AutoDeploy, &req.AutoPreview)
 	req.Gpu, req.IconUri = &container.Gpu, storedIconUri(container.IconUri)
 	req.CpuArchitecture = storedCpuArchitecture(container.CpuArchitecture)
 	return req
 }
 
-func jobSwitchRequest(job *qovery.JobResponse, source switchedSource) qovery.JobRequest {
+func jobSwitchRequest(job *qovery.JobResponse, source switchedSource, triggers switchedTriggers) qovery.JobRequest {
 	req := utils.ToJobRequest(*job)
 	req.Source = source.jobSource()
+	triggers.replaceStored(&req.AutoDeploy, &req.AutoPreview)
 	if cronjob := job.CronJobResponse; cronjob != nil {
 		req.Gpu, req.IconUri = &cronjob.Gpu, storedIconUri(cronjob.IconUri)
 		req.CpuArchitecture = storedCpuArchitecture(cronjob.CpuArchitecture)
@@ -338,7 +378,7 @@ func deploySwitchedService(client *qovery.APIClient, envId string, serviceId str
 	watch.Wait(qovery.STATEENUM_DEPLOYED)
 }
 
-func switchApplicationSource(client *qovery.APIClient, organizationId string, envId string) {
+func switchApplicationSource(client *qovery.APIClient, organizationId string, envId string, triggers switchedTriggers) {
 	applications, _, err := client.ApplicationsAPI.ListApplication(context.Background(), envId).Execute()
 	checkError(err)
 	application := utils.FindByApplicationName(applications.GetResults(), switchSourceApplication)
@@ -355,7 +395,7 @@ func switchApplicationSource(client *qovery.APIClient, organizationId string, en
 	}
 	source := newSwitchedSource(client, organizationId, storedProvider, storedToken)
 
-	req, err := applicationSwitchRequest(application, source)
+	req, err := applicationSwitchRequest(application, source, triggers)
 	checkError(err)
 	edit := func() *qovery.Application {
 		switched, _, err := client.ApplicationMainCallsAPI.EditApplication(context.Background(), application.Id).ApplicationEditRequest(req).Execute()
@@ -374,7 +414,7 @@ func switchApplicationSource(client *qovery.APIClient, organizationId string, en
 	}
 }
 
-func switchContainerSource(client *qovery.APIClient, organizationId string, envId string) {
+func switchContainerSource(client *qovery.APIClient, organizationId string, envId string, triggers switchedTriggers) {
 	containers, _, err := client.ContainersAPI.ListContainer(context.Background(), envId).Execute()
 	checkError(err)
 	container := utils.FindByContainerName(containers.GetResults(), switchSourceContainer)
@@ -391,7 +431,7 @@ func switchContainerSource(client *qovery.APIClient, organizationId string, envI
 	}
 	source := newSwitchedSource(client, organizationId, storedProvider, storedToken)
 
-	req := containerSwitchRequest(container, source)
+	req := containerSwitchRequest(container, source, triggers)
 	edit := func() *qovery.ContainerResponse {
 		switched, _, err := client.ContainerMainCallsAPI.EditContainer(context.Background(), container.Id).ContainerRequest(req).Execute()
 		checkError(utils.WithAPIErrorDetail(err))
@@ -416,7 +456,7 @@ func switchContainerSource(client *qovery.APIClient, organizationId string, envI
 	}
 }
 
-func switchJobSource(client *qovery.APIClient, organizationId string, envId string, kind string, name string, listJobs func(string, *qovery.APIClient) ([]qovery.JobResponse, error)) {
+func switchJobSource(client *qovery.APIClient, organizationId string, envId string, triggers switchedTriggers, kind string, name string, listJobs func(string, *qovery.APIClient) ([]qovery.JobResponse, error)) {
 	jobs, err := listJobs(envId, client)
 	checkError(err)
 	job := utils.FindByJobName(jobs, name)
@@ -435,7 +475,7 @@ func switchJobSource(client *qovery.APIClient, organizationId string, envId stri
 	source := newSwitchedSource(client, organizationId, storedProvider, storedToken)
 
 	jobId := utils.GetJobId(job)
-	req := jobSwitchRequest(job, source)
+	req := jobSwitchRequest(job, source, triggers)
 	edit := func() *qovery.JobResponse {
 		switched, _, err := client.JobMainCallsAPI.EditJob(context.Background(), jobId).JobRequest(req).Execute()
 		checkError(utils.WithAPIErrorDetail(err))
@@ -481,6 +521,8 @@ func init() {
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceDockerfilePath, "dockerfile-path", "", "Dockerfile", "Path of the Dockerfile from the root path")
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceGitProvider, "git-provider", "", "", "Git provider: GITHUB, GITLAB or BITBUCKET (default: from the repository host, or the provider the service already uses)")
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceGitTokenId, "git-token-id", "", "", "Id of the Qovery Git token to read the repository (default: the token the service already uses)")
+	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceAutoDeploy, "auto-deploy", "", false, "Deploy on every push to the branch, or on a new image tag; the API refuses it for an application on an image (default: the value the service already has, off for an application switched to an image)")
+	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceAutoPreview, "auto-preview", "", false, "Add the service to pull-request preview environments; previews build pull-request code with the environment's secrets (default: the value the service already has)")
 	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceDeploy, "deploy", "", false, "Deploy the service with its new source")
 	serviceSwitchSourceCmd.Flags().BoolVarP(&watchFlag, "watch", "w", false, "Watch the deployment until it ends (with --deploy)")
 }
