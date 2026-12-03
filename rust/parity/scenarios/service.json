@@ -5009,13 +5009,55 @@
    }
   },
   {
-   "name": "switch-source application to image auto-deploy refused by the API",
+   "name": "switch-source application to image with auto-deploy on",
    "args": [
     "service",
     "switch-source",
     "--application",
     "my-app",
     "--auto-deploy",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source application to image with auto-deploy=true",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--auto-deploy=true",
+    "--image-registry",
+    "docker-hub",
+    "--image-name",
+    "acme/web",
+    "--image-tag",
+    "1.4.2"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)",
+    "requests": []
+   }
+  },
+  {
+   "name": "switch-source application to image with auto-deploy=false",
+   "args": [
+    "service",
+    "switch-source",
+    "--application",
+    "my-app",
+    "--auto-deploy=false",
     "--image-registry",
     "docker-hub",
     "--image-name",
@@ -5050,16 +5092,51 @@
     {
      "method": "PUT",
      "path": "/application/app-1",
-     "status": 400,
+     "status": 200,
      "body": {
-      "status": 400,
-      "detail": "auto_deploy applies only to an application built from git: leave it out, or send false, with an image"
+      "id": "app-1",
+      "created_at": "2024-05-01T10:00:00.123456Z",
+      "updated_at": "2024-06-02T11:30:00Z",
+      "environment": {
+       "id": "env-1"
+      },
+      "name": "my-app",
+      "healthchecks": {
+       "checks": []
+      },
+      "icon_uri": "app://qovery-console/application",
+      "service_type": "APPLICATION",
+      "cpu": 500,
+      "memory": 512,
+      "gpu": 0,
+      "maximum_cpu": 4000,
+      "maximum_memory": 8192,
+      "maximum_gpu": 0,
+      "min_running_instances": 1,
+      "max_running_instances": 1,
+      "auto_preview": false,
+      "auto_deploy": false,
+      "ports": [],
+      "arguments": [],
+      "annotations_groups": [],
+      "labels_groups": [],
+      "source": {
+       "image": {
+        "image_name": "acme/web",
+        "tag": "1.4.2",
+        "registry": {
+         "id": "reg-2",
+         "name": "docker-hub",
+         "url": "https://docker.io",
+         "kind": "DOCKER_HUB"
+        }
+       }
+      }
      }
     }
    ],
    "expect": {
-    "exit": 1,
-    "stdout_contains": "400 Bad Request: auto_deploy applies only to an application built from git",
+    "exit": 0,
     "requests": [
      "GET /environment/env-1/application",
      "GET /organization/org-1/containerRegistry",
@@ -5323,7 +5400,7 @@
    ],
    "expect": {
     "exit": 1,
-    "stdout_contains": "unexpected argument false: turn a trigger off with --auto-deploy=false or --auto-preview=false",
+    "stdout_contains": "unexpected argument false: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true",
     "requests": []
    }
   },

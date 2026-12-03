@@ -122,12 +122,52 @@ func TestServiceSwitchSourceRefusesAValueAfterATriggerFlag(t *testing.T) {
 	}
 
 	setFlagForTest(t, serviceSwitchSourceCmd, "auto-preview", "true")
-	expected := "unexpected argument false: turn a trigger off with --auto-deploy=false or --auto-preview=false"
+	expected := "unexpected argument false: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true"
 	if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, []string{"false"}); err == nil || err.Error() != expected {
 		t.Fatalf("expected %q, got %v", expected, err)
 	}
 	if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil); err != nil {
 		t.Fatalf("expected a trigger flag without an argument to be accepted, got %v", err)
+	}
+}
+
+func TestServiceSwitchSourceRefusesAutoDeployOnAnApplicationSwitchedToAnImage(t *testing.T) {
+	image := map[string]string{"image-registry": "docker-hub", "image-name": "acme/web", "image-tag": "1.4.2"}
+	git := map[string]string{"git-repository": "https://github.com/acme/web"}
+	refused := "an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)"
+	cases := []struct {
+		name       string
+		service    string
+		source     map[string]string
+		autoDeploy string
+		expected   string
+	}{
+		{"application to image with auto-deploy on", "application", image, "true", refused},
+		{"application to image with auto-deploy off", "application", image, "false", ""},
+		{"application to image without auto-deploy", "application", image, "", ""},
+		{"application to Git with auto-deploy on", "application", git, "true", ""},
+		{"container to image with auto-deploy on", "container", image, "true", ""},
+		{"cronjob to image with auto-deploy on", "cronjob", image, "true", ""},
+		{"lifecycle to image with auto-deploy on", "lifecycle", image, "true", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setFlagForTest(t, serviceSwitchSourceCmd, c.service, "web")
+			for flag, value := range c.source {
+				setFlagForTest(t, serviceSwitchSourceCmd, flag, value)
+			}
+			if c.autoDeploy != "" {
+				setFlagForTest(t, serviceSwitchSourceCmd, "auto-deploy", c.autoDeploy)
+			}
+
+			err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil)
+			if c.expected == "" && err != nil {
+				t.Fatalf("expected the flags to be accepted, got %v", err)
+			}
+			if c.expected != "" && (err == nil || err.Error() != c.expected) {
+				t.Fatalf("expected %q, got %v", c.expected, err)
+			}
+		})
 	}
 }
 

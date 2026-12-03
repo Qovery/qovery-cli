@@ -62,7 +62,7 @@ pub fn command() -> Command {
         ))
         .flag(Flag::bool(
             "auto-deploy",
-            "Deploy on every push to the branch, or on a new image tag; the API refuses it for an application on an image (default: the value the service already has, off for an application switched to an image)",
+            "Deploy on every push to the branch, or on a new image tag; not available for an application on an image (default: the value the service already has, off for an application switched to an image)",
         ))
         .flag(Flag::bool(
             "auto-preview",
@@ -134,8 +134,10 @@ fn validate(ctx: &Ctx) -> Result<(), String> {
         && TRIGGER_FLAGS.iter().any(|f| ctx.changed(f))
     {
         Err(format!(
-            "unexpected argument {arg}: turn a trigger off with --auto-deploy=false or --auto-preview=false"
+            "unexpected argument {arg}: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true"
         ))
+    } else if !ctx.string("application").is_empty() && image_flags > 0 && ctx.bool("auto-deploy") {
+        Err("an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)".into())
     } else {
         Ok(())
     }

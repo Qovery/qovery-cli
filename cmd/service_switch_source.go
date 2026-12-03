@@ -104,7 +104,10 @@ func validateSwitchSourceFlags(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--watch only applies with --deploy")
 	// pflag reads "--auto-preview false" as the trigger on, followed by an argument
 	case len(args) > 0 && changedFlags(cmd, switchSourceTriggerFlags) > 0:
-		return fmt.Errorf("unexpected argument %s: turn a trigger off with --auto-deploy=false or --auto-preview=false", args[0])
+		return fmt.Errorf("unexpected argument %s: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true", args[0])
+	// q-core stores this switch with auto_deploy off, then refuses the edit that turns it on: the switch would be half done
+	case switchSourceApplication != "" && imageFlags > 0 && switchSourceAutoDeploy:
+		return fmt.Errorf("an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)")
 	}
 
 	return nil
@@ -521,7 +524,7 @@ func init() {
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceDockerfilePath, "dockerfile-path", "", "Dockerfile", "Path of the Dockerfile from the root path")
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceGitProvider, "git-provider", "", "", "Git provider: GITHUB, GITLAB or BITBUCKET (default: from the repository host, or the provider the service already uses)")
 	serviceSwitchSourceCmd.Flags().StringVarP(&switchSourceGitTokenId, "git-token-id", "", "", "Id of the Qovery Git token to read the repository (default: the token the service already uses)")
-	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceAutoDeploy, "auto-deploy", "", false, "Deploy on every push to the branch, or on a new image tag; the API refuses it for an application on an image (default: the value the service already has, off for an application switched to an image)")
+	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceAutoDeploy, "auto-deploy", "", false, "Deploy on every push to the branch, or on a new image tag; not available for an application on an image (default: the value the service already has, off for an application switched to an image)")
 	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceAutoPreview, "auto-preview", "", false, "Add the service to pull-request preview environments; previews build pull-request code with the environment's secrets (default: the value the service already has)")
 	serviceSwitchSourceCmd.Flags().BoolVarP(&switchSourceDeploy, "deploy", "", false, "Deploy the service with its new source")
 	serviceSwitchSourceCmd.Flags().BoolVarP(&watchFlag, "watch", "w", false, "Watch the deployment until it ends (with --deploy)")

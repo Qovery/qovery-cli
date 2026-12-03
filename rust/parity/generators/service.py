@@ -241,11 +241,12 @@ c("switch-source image application to git with triggers",
   fixtures=[IMAGE_APPS, route("PUT", "/application/app-1", dict(APP, auto_deploy=False, auto_preview=True))],
   expect={"exit": 0, "stdout_contains": "switched to Git https://github.com/acme/web",
           "requests": ["GET /environment/env-1/application", "PUT /application/app-1"]})
-c("switch-source application to image auto-deploy refused by the API", S + ["--application", "my-app", "--auto-deploy"] + IMAGE,
-  fixtures=[REGISTRIES, route("PUT", "/application/app-1", {"status": 400,
-            "detail": "auto_deploy applies only to an application built from git: leave it out, or send false, with an image"}, 400)],
-  expect={"exit": 1, "stdout_contains": "400 Bad Request: auto_deploy applies only to an application built from git",
-          "requests": ["GET /environment/env-1/application", "GET /organization/org-1/containerRegistry", "PUT /application/app-1"]})
+AUTO_DEPLOY_REFUSED = refused("an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)")
+c("switch-source application to image with auto-deploy on", S + ["--application", "my-app", "--auto-deploy"] + IMAGE, expect=AUTO_DEPLOY_REFUSED)
+c("switch-source application to image with auto-deploy=true", S + ["--application", "my-app", "--auto-deploy=true"] + IMAGE, expect=AUTO_DEPLOY_REFUSED)
+c("switch-source application to image with auto-deploy=false", S + ["--application", "my-app", "--auto-deploy=false"] + IMAGE,
+  fixtures=[REGISTRIES, PUT_IMAGE_APP],
+  expect={"exit": 0, "requests": ["GET /environment/env-1/application", "GET /organization/org-1/containerRegistry", "PUT /application/app-1"]})
 c("switch-source git container to image with auto-deploy off in one edit",
   S + ["--container", "git-container", "--image-registry", "reg-1", "--image-name", "nginx", "--image-tag", "1.27", "--auto-deploy=false"],
   fixtures=[route("GET", "/environment/env-1/container", {"results": [ARM_CONTAINER]}), REGISTRIES,
@@ -256,7 +257,7 @@ c("switch-source container to git with a given trigger answered as stored edits 
   fixtures=[PUT_GIT_CONTAINER],
   expect={"exit": 0, "requests": ["GET /environment/env-1/container", "PUT /container/cont-1", "PUT /container/cont-1"]})
 c("switch-source value after a trigger flag", S + ["--cronjob", "my-cron", "--auto-preview", "false"] + IMAGE,
-  expect=refused("unexpected argument false: turn a trigger off with --auto-deploy=false or --auto-preview=false"))
+  expect=refused("unexpected argument false: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true"))
 c("switch-source argument without a trigger flag", S + ["--cronjob", "my-cron", "extra"] + IMAGE, fixtures=[REGISTRIES, PUT_CRON],
   expect={"exit": 0, "requests": ["GET /environment/env-1/job", "GET /organization/org-1/containerRegistry", "PUT /job/cron-1"]})
 c("switch-source cronjob to image with triggers", S + ["--cronjob", "my-cron", "--auto-deploy=false", "--auto-preview"] + IMAGE,
