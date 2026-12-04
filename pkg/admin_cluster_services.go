@@ -508,6 +508,20 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 
 	// store final state of clusters in a hashmap
 	var processedClusters []ClusterDetails
+
+	if service.UpgradeClusterNewK8sVersion != nil {
+		targetVersion := *service.UpgradeClusterNewK8sVersion
+		var alreadyOnVersion []ClusterDetails
+		clusters, alreadyOnVersion = splitClustersAlreadyOnVersion(clusters, targetVersion)
+		for _, cluster := range alreadyOnVersion {
+			utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Already running on version %s, skipping upgrade to %s", cluster.OrganizationName, cluster.ClusterName, cluster.ClusterK8sVersion, targetVersion))
+			processedClusters = append(processedClusters, cluster)
+		}
+		if len(clusters) == 0 {
+			utils.Println("No more deployment to process")
+			return &ClusterBatchDeployResult{ProcessedClusters: processedClusters}, nil
+		}
+	}
 	// store the current status for each cluster deployed, to be able to execute next parallel runs
 	currentDeployingClustersByClusterId := make(map[string]ClusterDetails)
 	// clusters having a non-terminal state when trying to deploy them
@@ -683,4 +697,43 @@ func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(clusterId strin
 	}
 
 	return nil
+}
+
+// splitClustersAlreadyOnVersion keeps aside clusters already on targetVersion or newer:
+// the upgrade endpoint refuses them, and the batch would report an error for each.
+func splitClustersAlreadyOnVersion(clusters []ClusterDetails, targetVersion string) (toUpgrade []ClusterDetails, alreadyOnVersion []ClusterDetails) {
+	for _, cluster := range clusters {
+		if isRunningVersionOrNewer(cluster.ClusterK8sVersion, targetVersion) {
+			alreadyOnVersion = append(alreadyOnVersion, cluster)
+		} else {
+			toUpgrade = append(toUpgrade, cluster)
+		}
+	}
+	return toUpgrade, alreadyOnVersion
+}
+
+// isRunningVersionOrNewer compares major.minor only; an unparsable version is never skipped.
+func isRunningVersionOrNewer(currentVersion string, targetVersion string) bool {
+	currentMajor, currentMinor, okCurrent := parseMajorMinor(currentVersion)
+	targetMajor, targetMinor, okTarget := parseMajorMinor(targetVersion)
+	if !okCurrent || !okTarget {
+		return false
+	}
+	if currentMajor != targetMajor {
+		return currentMajor > targetMajor
+	}
+	return currentMinor >= targetMinor
+}
+
+func parseMajorMinor(version string) (int, int, bool) {
+	parts := strings.SplitN(strings.TrimPrefix(strings.TrimSpace(version), "v"), ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	major, errMajor := strconv.Atoi(parts[0])
+	minor, errMinor := strconv.Atoi(parts[1])
+	if errMajor != nil || errMinor != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
 }
