@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/qovery/qovery-client-go"
@@ -87,7 +88,7 @@ func TestServiceSwitchSourceRefusesInvalidFlags(t *testing.T) {
 			for name, value := range c.flags {
 				setFlagForTest(t, serviceSwitchSourceCmd, name, value)
 			}
-			err := validateSwitchSourceFlags(serviceSwitchSourceCmd)
+			err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil)
 			if err == nil || err.Error() != c.expected {
 				t.Fatalf("expected %q, got %v", c.expected, err)
 			}
@@ -106,8 +107,65 @@ func TestServiceSwitchSourceAcceptsOneServiceAndOneSource(t *testing.T) {
 			for flag, value := range flags {
 				setFlagForTest(t, serviceSwitchSourceCmd, flag, value)
 			}
-			if err := validateSwitchSourceFlags(serviceSwitchSourceCmd); err != nil {
+			if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil); err != nil {
 				t.Fatalf("expected the flags to be accepted, got %v", err)
+			}
+		})
+	}
+}
+
+func TestServiceSwitchSourceRefusesAValueAfterATriggerFlag(t *testing.T) {
+	setFlagForTest(t, serviceSwitchSourceCmd, "lifecycle", "migrate")
+	setFlagForTest(t, serviceSwitchSourceCmd, "git-repository", "https://github.com/acme/web")
+	if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, []string{"false"}); err != nil {
+		t.Fatalf("expected an argument to stay accepted without a trigger flag, got %v", err)
+	}
+
+	setFlagForTest(t, serviceSwitchSourceCmd, "auto-preview", "true")
+	expected := "unexpected argument false: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true"
+	if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, []string{"false"}); err == nil || err.Error() != expected {
+		t.Fatalf("expected %q, got %v", expected, err)
+	}
+	if err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil); err != nil {
+		t.Fatalf("expected a trigger flag without an argument to be accepted, got %v", err)
+	}
+}
+
+func TestServiceSwitchSourceRefusesAutoDeployOnAnApplicationSwitchedToAnImage(t *testing.T) {
+	image := map[string]string{"image-registry": "docker-hub", "image-name": "acme/web", "image-tag": "1.4.2"}
+	git := map[string]string{"git-repository": "https://github.com/acme/web"}
+	refused := "an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)"
+	cases := []struct {
+		name       string
+		service    string
+		source     map[string]string
+		autoDeploy string
+		expected   string
+	}{
+		{"application to image with auto-deploy on", "application", image, "true", refused},
+		{"application to image with auto-deploy off", "application", image, "false", ""},
+		{"application to image without auto-deploy", "application", image, "", ""},
+		{"application to Git with auto-deploy on", "application", git, "true", ""},
+		{"container to image with auto-deploy on", "container", image, "true", ""},
+		{"cronjob to image with auto-deploy on", "cronjob", image, "true", ""},
+		{"lifecycle to image with auto-deploy on", "lifecycle", image, "true", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setFlagForTest(t, serviceSwitchSourceCmd, c.service, "web")
+			for flag, value := range c.source {
+				setFlagForTest(t, serviceSwitchSourceCmd, flag, value)
+			}
+			if c.autoDeploy != "" {
+				setFlagForTest(t, serviceSwitchSourceCmd, "auto-deploy", c.autoDeploy)
+			}
+
+			err := validateSwitchSourceFlags(serviceSwitchSourceCmd, nil)
+			if c.expected == "" && err != nil {
+				t.Fatalf("expected the flags to be accepted, got %v", err)
+			}
+			if c.expected != "" && (err == nil || err.Error() != c.expected) {
+				t.Fatalf("expected %q, got %v", c.expected, err)
 			}
 		})
 	}
@@ -123,7 +181,7 @@ func TestServiceSwitchSourceApplicationToImageKeepsTheOtherFields(t *testing.T) 
 	application.CpuArchitecture = *qovery.NewNullableCpuArchitectureEnum(qovery.CPUARCHITECTUREENUM_ARM64.Ptr())
 	application.IconUri = "app://qovery-console/node"
 
-	req, err := applicationSwitchRequest(application, switchedImage())
+	req, err := applicationSwitchRequest(application, switchedImage(), switchedTriggers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +206,7 @@ func TestServiceSwitchSourceContainerToGitKeepsTheOtherFields(t *testing.T) {
 	container.Gpu = 1
 	container.AutoDeploy = utils.Bool(true)
 
-	body := requestBody(t, containerSwitchRequest(container, switchedGit(qovery.PtrString("main"))))
+	body := requestBody(t, containerSwitchRequest(container, switchedGit(qovery.PtrString("main")), switchedTriggers{}))
 	repository := body["source"].(map[string]interface{})["git_repository"].(map[string]interface{})
 	if repository["url"] != "https://github.com/acme/web" || repository["branch"] != "main" || repository["root_path"] != "/" ||
 		repository["provider"] != "GITHUB" || repository["dockerfile_path"] != "Dockerfile" {
@@ -166,7 +224,7 @@ func TestServiceSwitchSourceContainerToGitKeepsTheOtherFields(t *testing.T) {
 func TestServiceSwitchSourceCronjobToImageKeepsItsSchedule(t *testing.T) {
 	cronjob := jobFromJson(t, "CRON", gitJobSourceJson, `{"cronjob":{"scheduled_at":"0 3 * * *","timezone":"Europe/Paris","arguments":["run"]}}`)
 
-	body := requestBody(t, jobSwitchRequest(cronjob, switchedImage()))
+	body := requestBody(t, jobSwitchRequest(cronjob, switchedImage(), switchedTriggers{}))
 	source := body["source"].(map[string]interface{})
 	image := source["image"].(map[string]interface{})
 	if image["registry_id"] != "registry-1" || image["image_name"] != "acme/web" || image["tag"] != "1.4.2" {
@@ -187,7 +245,7 @@ func TestServiceSwitchSourceLifecycleToGit(t *testing.T) {
 	imageSource := `{"image":{"image_name":"acme/migrate","tag":"1","registry_id":"registry-1","registry":{"id":"registry-1","name":"docker-hub","url":"https://docker.io","kind":"DOCKER_HUB"}}}`
 	lifecycle := jobFromJson(t, "LIFECYCLE", imageSource, `{"on_start":{"arguments":["migrate"]},"lifecycle_type":"GENERIC"}`)
 
-	body := requestBody(t, jobSwitchRequest(lifecycle, switchedGit(nil)))
+	body := requestBody(t, jobSwitchRequest(lifecycle, switchedGit(nil), switchedTriggers{}))
 	source := body["source"].(map[string]interface{})
 	docker := source["docker"].(map[string]interface{})
 	repository := docker["git_repository"].(map[string]interface{})
@@ -288,20 +346,32 @@ func TestServiceSwitchSourceSendsTheStoredTriggers(t *testing.T) {
 		request                 func() (interface{}, error)
 		autoDeploy, autoPreview interface{}
 	}{
-		{"application Git to image", func() (interface{}, error) { return applicationSwitchRequest(gitApp, switchedImage()) }, false, true},
-		{"application image to Git", func() (interface{}, error) { return applicationSwitchRequest(imageApp, switchedGit(nil)) }, false, true},
-		{"application Git to another repository", func() (interface{}, error) { return applicationSwitchRequest(gitApp, switchedGit(nil)) }, true, true},
-		{"container Git to image", func() (interface{}, error) { return containerSwitchRequest(gitContainer, switchedImage()), nil }, true, false},
-		{"container image to Git", func() (interface{}, error) { return containerSwitchRequest(imageContainer, switchedGit(nil)), nil }, true, true},
-		{"container Git to another repository", func() (interface{}, error) { return containerSwitchRequest(gitContainer, switchedGit(nil)), nil }, true, false},
+		{"application Git to image", func() (interface{}, error) {
+			return applicationSwitchRequest(gitApp, switchedImage(), switchedTriggers{})
+		}, false, true},
+		{"application image to Git", func() (interface{}, error) {
+			return applicationSwitchRequest(imageApp, switchedGit(nil), switchedTriggers{})
+		}, false, true},
+		{"application Git to another repository", func() (interface{}, error) {
+			return applicationSwitchRequest(gitApp, switchedGit(nil), switchedTriggers{})
+		}, true, true},
+		{"container Git to image", func() (interface{}, error) {
+			return containerSwitchRequest(gitContainer, switchedImage(), switchedTriggers{}), nil
+		}, true, false},
+		{"container image to Git", func() (interface{}, error) {
+			return containerSwitchRequest(imageContainer, switchedGit(nil), switchedTriggers{}), nil
+		}, true, true},
+		{"container Git to another repository", func() (interface{}, error) {
+			return containerSwitchRequest(gitContainer, switchedGit(nil), switchedTriggers{}), nil
+		}, true, false},
 		{"cronjob Git to image", func() (interface{}, error) {
-			return jobSwitchRequest(jobFromJson(t, "CRON", gitJobSourceJson, cronSchedule), switchedImage()), nil
+			return jobSwitchRequest(jobFromJson(t, "CRON", gitJobSourceJson, cronSchedule), switchedImage(), switchedTriggers{}), nil
 		}, true, true},
 		{"cronjob image to Git", func() (interface{}, error) {
-			return jobSwitchRequest(jobFromJson(t, "CRON", imageJobSource, cronSchedule), switchedGit(nil)), nil
+			return jobSwitchRequest(jobFromJson(t, "CRON", imageJobSource, cronSchedule), switchedGit(nil), switchedTriggers{}), nil
 		}, true, true},
 		{"lifecycle Git to another repository", func() (interface{}, error) {
-			return jobSwitchRequest(jobFromJson(t, "LIFECYCLE", gitJobSourceJson, lifecycleSchedule), switchedGit(nil)), nil
+			return jobSwitchRequest(jobFromJson(t, "LIFECYCLE", gitJobSourceJson, lifecycleSchedule), switchedGit(nil), switchedTriggers{}), nil
 		}, true, true},
 	}
 	for _, c := range cases {
@@ -328,6 +398,113 @@ func TestServiceSwitchSourceEditsAgainWhenATriggerWasReset(t *testing.T) {
 	}
 }
 
+func TestServiceSwitchSourceReadsTheTriggerFlags(t *testing.T) {
+	if triggers := newSwitchedTriggers(serviceSwitchSourceCmd); triggers.autoDeploy != nil || triggers.autoPreview != nil {
+		t.Fatalf("expected no trigger without the flags, got %+v", triggers)
+	}
+
+	setFlagForTest(t, serviceSwitchSourceCmd, "auto-deploy", "false")
+	triggers := newSwitchedTriggers(serviceSwitchSourceCmd)
+	if triggers.autoDeploy == nil || *triggers.autoDeploy || triggers.autoPreview != nil {
+		t.Fatalf("expected auto-deploy given as false and auto-preview not given, got %+v", triggers)
+	}
+
+	setFlagForTest(t, serviceSwitchSourceCmd, "auto-preview", "true")
+	triggers = newSwitchedTriggers(serviceSwitchSourceCmd)
+	if triggers.autoDeploy == nil || *triggers.autoDeploy || triggers.autoPreview == nil || !*triggers.autoPreview {
+		t.Fatalf("expected auto-deploy given as false and auto-preview given as true, got %+v", triggers)
+	}
+}
+
+func TestServiceSwitchSourceSendsTheGivenTriggers(t *testing.T) {
+	gitApp, imageApp := gitApplication(), applicationWithoutGitRepository()
+	gitApp.AutoDeploy, gitApp.AutoPreview = utils.Bool(true), utils.Bool(true)
+	imageApp.AutoDeploy, imageApp.AutoPreview = utils.Bool(false), utils.Bool(false)
+	gitContainer := containerWithSource(t, "container-git", "api", gitContainerSourceJson)
+	imageContainer := containerWithSource(t, "container-image", "api", imageContainerSourceJson)
+	gitContainer.AutoDeploy, gitContainer.AutoPreview = utils.Bool(true), false
+	imageContainer.AutoDeploy, imageContainer.AutoPreview = utils.Bool(false), true
+	imageJobSource := `{"image":{"image_name":"acme/jobs","tag":"1","registry_id":"registry-1","registry":{"id":"registry-1","name":"docker-hub","url":"https://docker.io","kind":"DOCKER_HUB"}}}`
+	cronSchedule := `{"cronjob":{"scheduled_at":"0 3 * * *","timezone":"Etc/UTC"}}`
+	lifecycleSchedule := `{"on_start":{"arguments":["migrate"]}}`
+
+	requests := map[string]func(switchedTriggers) (interface{}, error){
+		"application Git to image": func(triggers switchedTriggers) (interface{}, error) {
+			return applicationSwitchRequest(gitApp, switchedImage(), triggers)
+		},
+		"application image to Git": func(triggers switchedTriggers) (interface{}, error) {
+			return applicationSwitchRequest(imageApp, switchedGit(nil), triggers)
+		},
+		"container Git to image": func(triggers switchedTriggers) (interface{}, error) {
+			return containerSwitchRequest(gitContainer, switchedImage(), triggers), nil
+		},
+		"container image to Git": func(triggers switchedTriggers) (interface{}, error) {
+			return containerSwitchRequest(imageContainer, switchedGit(nil), triggers), nil
+		},
+		"cronjob Git to image": func(triggers switchedTriggers) (interface{}, error) {
+			return jobSwitchRequest(jobFromJson(t, "CRON", gitJobSourceJson, cronSchedule), switchedImage(), triggers), nil
+		},
+		"cronjob image to Git": func(triggers switchedTriggers) (interface{}, error) {
+			return jobSwitchRequest(jobFromJson(t, "CRON", imageJobSource, cronSchedule), switchedGit(nil), triggers), nil
+		},
+		"lifecycle Git to image": func(triggers switchedTriggers) (interface{}, error) {
+			return jobSwitchRequest(jobFromJson(t, "LIFECYCLE", gitJobSourceJson, lifecycleSchedule), switchedImage(), triggers), nil
+		},
+		"lifecycle image to Git": func(triggers switchedTriggers) (interface{}, error) {
+			return jobSwitchRequest(jobFromJson(t, "LIFECYCLE", imageJobSource, lifecycleSchedule), switchedGit(nil), triggers), nil
+		},
+	}
+	yes, no := utils.Bool(true), utils.Bool(false)
+	given := map[string]switchedTriggers{
+		"auto-deploy on":                   {autoDeploy: yes},
+		"auto-deploy off":                  {autoDeploy: no},
+		"auto-preview on":                  {autoPreview: yes},
+		"auto-preview off":                 {autoPreview: no},
+		"auto-deploy on, auto-preview off": {autoDeploy: yes, autoPreview: no},
+		"auto-deploy off, auto-preview on": {autoDeploy: no, autoPreview: yes},
+		"auto-deploy and auto-preview on":  {autoDeploy: yes, autoPreview: yes},
+		"auto-deploy and auto-preview off": {autoDeploy: no, autoPreview: no},
+	}
+	for name, request := range requests {
+		for flags, triggers := range given {
+			t.Run(name+" with "+flags, func(t *testing.T) {
+				stored, err := request(switchedTriggers{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				req, err := request(triggers)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				expected := requestBody(t, stored)
+				if triggers.autoDeploy != nil {
+					expected["auto_deploy"] = *triggers.autoDeploy
+				}
+				if triggers.autoPreview != nil {
+					expected["auto_preview"] = *triggers.autoPreview
+				}
+				if body := requestBody(t, req); !reflect.DeepEqual(body, expected) {
+					t.Fatalf("expected the request without the flags but for the given triggers %v, got %v", expected, body)
+				}
+			})
+		}
+	}
+}
+
+func TestServiceSwitchSourceEditsAgainWhenAGivenTriggerWasNotApplied(t *testing.T) {
+	container := containerWithSource(t, "container-git", "api", gitContainerSourceJson)
+	container.AutoDeploy, container.AutoPreview = utils.Bool(true), false
+	req := containerSwitchRequest(container, switchedImage(), switchedTriggers{autoDeploy: utils.Bool(false), autoPreview: utils.Bool(true)})
+
+	if !triggersReset(req.AutoDeploy.Get(), req.AutoPreview, container.AutoDeploy, &container.AutoPreview) {
+		t.Fatal("expected the stored triggers answered instead of the given ones to call for a second edit")
+	}
+	if triggersReset(req.AutoDeploy.Get(), req.AutoPreview, utils.Bool(false), utils.Bool(true)) {
+		t.Fatal("expected the given triggers answered as sent to need no second edit")
+	}
+}
+
 func TestServiceSwitchSourceContainerKeepsItsPorts(t *testing.T) {
 	container := containerWithSource(t, "container-image", "api", imageContainerSourceJson)
 	container.Ports = []qovery.ServicePort{{
@@ -335,7 +512,7 @@ func TestServiceSwitchSourceContainerKeepsItsPorts(t *testing.T) {
 		IsDefault: utils.Bool(true), Protocol: qovery.PORTPROTOCOLENUM_HTTP, PublicPath: qovery.PtrString("/api"), PublicPathRewrite: qovery.PtrString("/"),
 	}}
 
-	ports := requestBody(t, containerSwitchRequest(container, switchedGit(nil)))["ports"].([]interface{})
+	ports := requestBody(t, containerSwitchRequest(container, switchedGit(nil), switchedTriggers{}))["ports"].([]interface{})
 	expected := map[string]interface{}{"id": "port-1", "name": "p80", "internal_port": float64(80), "external_port": float64(443),
 		"publicly_accessible": true, "is_default": true, "protocol": "HTTP", "public_path": "/api", "public_path_rewrite": "/"}
 	if len(ports) != 1 || fmt.Sprint(ports[0]) != fmt.Sprint(expected) {
@@ -347,7 +524,7 @@ func TestServiceSwitchSourceApplicationKeepsItsPortIds(t *testing.T) {
 	application := gitApplication()
 	application.Ports = []qovery.ServicePort{{Id: "port-1", InternalPort: 80, Protocol: qovery.PORTPROTOCOLENUM_HTTP, PublicPath: qovery.PtrString("/api")}}
 
-	req, err := applicationSwitchRequest(application, switchedImage())
+	req, err := applicationSwitchRequest(application, switchedImage(), switchedTriggers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,9 +547,9 @@ func TestServiceSwitchSourceKeepsTheCpuArchitecture(t *testing.T) {
 	}
 
 	for name, req := range map[string]interface{}{
-		"container": containerSwitchRequest(container, switchedGit(nil)),
-		"cronjob":   jobSwitchRequest(armJob("CRON", gitJobSourceJson, `{"cronjob":{"scheduled_at":"0 3 * * *","timezone":"Etc/UTC"}}`), switchedImage()),
-		"lifecycle": jobSwitchRequest(armJob("LIFECYCLE", gitJobSourceJson, `{"on_start":{"arguments":["migrate"]}}`), switchedImage()),
+		"container": containerSwitchRequest(container, switchedGit(nil), switchedTriggers{}),
+		"cronjob":   jobSwitchRequest(armJob("CRON", gitJobSourceJson, `{"cronjob":{"scheduled_at":"0 3 * * *","timezone":"Etc/UTC"}}`), switchedImage(), switchedTriggers{}),
+		"lifecycle": jobSwitchRequest(armJob("LIFECYCLE", gitJobSourceJson, `{"on_start":{"arguments":["migrate"]}}`), switchedImage(), switchedTriggers{}),
 	} {
 		if architecture := requestBody(t, req)["cpu_architecture"]; architecture != "ARM64" {
 			t.Errorf("expected the stored cpu_architecture of the %s, got %v", name, architecture)

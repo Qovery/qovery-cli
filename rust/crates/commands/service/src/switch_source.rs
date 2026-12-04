@@ -14,10 +14,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 const LONG: &str = "Switch an application, a container, a cronjob or a lifecycle job between a Git repository and a container image.
-The service keeps its id and its other settings. The switch does not deploy: the next deployment uses the new source.";
+The service keeps its id and its other settings. The switch does not deploy: the next deployment uses the new source.
+Auto-deploy and previews keep their stored values, but auto-deploy is turned off for an application switched to an image.
+Choose them in the same switch with --auto-deploy and --auto-preview; turn one off with --auto-deploy=false or --auto-preview=false.";
 
 const EXAMPLE: &str = "  qovery service switch-source --application web --image-registry docker-hub --image-name acme/web --image-tag 1.4.2
-  qovery service switch-source --container api --git-repository https://github.com/acme/api --git-branch main --deploy --watch";
+  qovery service switch-source --container api --git-repository https://github.com/acme/api --git-branch main --deploy --watch
+  qovery service switch-source --cronjob nightly --git-repository https://github.com/acme/jobs --auto-deploy --auto-preview=false";
 
 const IMAGE_FLAGS: [&str; 3] = ["image-registry", "image-name", "image-tag"];
 const GIT_FLAGS: [&str; 6] = [
@@ -28,6 +31,7 @@ const GIT_FLAGS: [&str; 6] = [
     "git-provider",
     "git-token-id",
 ];
+const TRIGGER_FLAGS: [&str; 2] = ["auto-deploy", "auto-preview"];
 
 pub fn command() -> Command {
     Command::new("switch-source")
@@ -55,6 +59,14 @@ pub fn command() -> Command {
         .flag(Flag::string(
             "git-token-id",
             "Id of the Qovery Git token to read the repository (default: the token the service already uses)",
+        ))
+        .flag(Flag::bool(
+            "auto-deploy",
+            "Deploy on every push to the branch, or on a new image tag; not available for an application on an image (default: the value the service already has, off for an application switched to an image)",
+        ))
+        .flag(Flag::bool(
+            "auto-preview",
+            "Add the service to pull-request preview environments; previews build pull-request code with the environment's secrets (default: the value the service already has)",
         ))
         .flag(Flag::bool("deploy", "Deploy the service with its new source"))
         .flag(Flag::bool("watch", "Watch the deployment until it ends (with --deploy)").short('w'))
@@ -84,7 +96,7 @@ fn run(ctx: &Ctx) {
     }
 }
 
-/// `validateSwitchSourceFlags(cmd)`.
+/// `validateSwitchSourceFlags(cmd, args)`.
 fn validate(ctx: &Ctx) -> Result<(), String> {
     let services = ["application", "container", "cronjob", "lifecycle"]
         .iter()
@@ -118,6 +130,14 @@ fn validate(ctx: &Ctx) -> Result<(), String> {
         Err("--git-provider must be GITHUB, GITLAB or BITBUCKET".into())
     } else if ctx.bool("watch") && !ctx.bool("deploy") {
         Err("--watch only applies with --deploy".into())
+    } else if let Some(arg) = ctx.args().first()
+        && TRIGGER_FLAGS.iter().any(|f| ctx.changed(f))
+    {
+        Err(format!(
+            "unexpected argument {arg}: give a trigger its value with =, as in --auto-deploy=false or --auto-preview=true"
+        ))
+    } else if !ctx.string("application").is_empty() && image_flags > 0 && ctx.bool("auto-deploy") {
+        Err("an application running a registry image cannot have auto-deploy on: deploy a new tag from your CI instead (qovery application deploy --tag)".into())
     } else {
         Ok(())
     }
@@ -268,10 +288,54 @@ fn str_of_map(m: &Map<String, Value>, key: &str) -> String {
         .to_string()
 }
 
-/// `applicationSwitchRequest(application, source)`.
+/// `--auto-deploy` or `--auto-preview`: the value the flag gives, or the stored one when the flag is not given.
+#[derive(Clone, Copy)]
+enum Trigger {
+    Stored,
+    Given(bool),
+}
+
+/// `switchedTriggers`.
+#[derive(Clone, Copy)]
+struct Triggers {
+    auto_deploy: Trigger,
+    auto_preview: Trigger,
+}
+
+impl Triggers {
+    /// `newSwitchedTriggers(cmd)`.
+    fn from_flags(ctx: &Ctx) -> Self {
+        let trigger = |flag| {
+            if ctx.changed(flag) {
+                Trigger::Given(ctx.bool(flag))
+            } else {
+                Trigger::Stored
+            }
+        };
+        Triggers {
+            auto_deploy: trigger("auto-deploy"),
+            auto_preview: trigger("auto-preview"),
+        }
+    }
+
+    /// `replaceStored(autoDeploy, autoPreview)`.
+    fn replace_stored(self, req: &mut Map<String, Value>) {
+        for (key, trigger) in [
+            ("auto_deploy", self.auto_deploy),
+            ("auto_preview", self.auto_preview),
+        ] {
+            if let Trigger::Given(value) = trigger {
+                req.insert(key.into(), json!(value));
+            }
+        }
+    }
+}
+
+/// `applicationSwitchRequest(application, source, triggers)`.
 fn application_switch_request(
     app: &Value,
     source: &SwitchedSource,
+    triggers: Triggers,
 ) -> Result<Map<String, Value>, String> {
     let mut req = qovery_cmd_application::application_edit_request(app, "")?;
     req.insert("source".into(), source.container_source());
@@ -280,6 +344,7 @@ fn application_switch_request(
     if source.git.is_none() {
         req.insert("auto_deploy".into(), json!(false));
     }
+    triggers.replace_stored(&mut req);
     if let Some(gpu) = app.get("gpu").filter(|g| !g.is_null()) {
         req.insert("gpu".into(), gpu.clone());
     }
@@ -288,8 +353,12 @@ fn application_switch_request(
     Ok(req)
 }
 
-/// `containerSwitchRequest(container, source)`.
-fn container_switch_request(container: &Value, source: &SwitchedSource) -> Map<String, Value> {
+/// `containerSwitchRequest(container, source, triggers)`.
+fn container_switch_request(
+    container: &Value,
+    source: &SwitchedSource,
+    triggers: Triggers,
+) -> Map<String, Value> {
     let request = qovery_cmd_container::update_request(
         container,
         str_of(container, "image_name"),
@@ -303,6 +372,7 @@ fn container_switch_request(container: &Value, source: &SwitchedSource) -> Map<S
         req.insert("ports".into(), ports);
     }
     req.insert("source".into(), source.container_source());
+    triggers.replace_stored(&mut req);
     req.insert(
         "gpu".into(),
         json!(container.get("gpu").and_then(Value::as_i64).unwrap_or(0)),
@@ -312,8 +382,8 @@ fn container_switch_request(container: &Value, source: &SwitchedSource) -> Map<S
     req
 }
 
-/// `jobSwitchRequest(job, source)`.
-fn job_switch_request(job: &Job, source: &SwitchedSource) -> Value {
+/// `jobSwitchRequest(job, source, triggers)`.
+fn job_switch_request(job: &Job, source: &SwitchedSource, triggers: Triggers) -> Value {
     let stored = serde_json::to_value(job).unwrap_or(Value::Null);
     let mut req = services::to_job_request(job);
     req.source = Some(source.job_source());
@@ -329,7 +399,11 @@ fn job_switch_request(job: &Job, source: &SwitchedSource) -> Value {
             .and_then(Value::as_str);
         cronjob.timezone = Some(timezone.unwrap_or_default().to_string());
     }
-    serde_json::to_value(&req).unwrap_or(Value::Null)
+    let mut req = serde_json::to_value(&req).unwrap_or(Value::Null);
+    if let Some(req) = req.as_object_mut() {
+        triggers.replace_stored(req);
+    }
+    req
 }
 
 /// `storedIconUri(iconUri)`: an icon the API did not return is left out.
@@ -539,7 +613,8 @@ impl Target<'_> {
         let stored = serde_json::to_value(&application).unwrap_or(Value::Null);
         let source = self.new_source(stored.get("git_repository").filter(|g| g.is_object()));
 
-        let req = check_error(application_switch_request(&stored, &source));
+        let triggers = Triggers::from_flags(self.ctx);
+        let req = check_error(application_switch_request(&stored, &source, triggers));
         let path = format!("/application/{}", path_escape(&application.id));
         let switched: Option<Application> =
             edit_keeping_triggers(self.client, &path, &Value::Object(req));
@@ -571,7 +646,8 @@ impl Target<'_> {
         );
         let source = self.new_source(services::get_container_git_repository(&container));
 
-        let req = container_switch_request(&container.to_value(), &source);
+        let triggers = Triggers::from_flags(self.ctx);
+        let req = container_switch_request(&container.to_value(), &source, triggers);
         let path = format!("/container/{}", path_escape(&container.id));
         let switched: Option<Container> =
             edit_keeping_triggers(self.client, &path, &Value::Object(req));
@@ -629,7 +705,7 @@ impl Target<'_> {
         let source = self.new_source(stored_git);
 
         let job_id = services::get_job_id(&job);
-        let req = job_switch_request(&job, &source);
+        let req = job_switch_request(&job, &source, Triggers::from_flags(self.ctx));
         let switched: Option<Job> =
             edit_keeping_triggers(self.client, &format!("/job/{}", path_escape(&job_id)), &req);
         self.print_switched(kind, name, &source);
@@ -651,6 +727,11 @@ impl Target<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const STORED: Triggers = Triggers {
+        auto_deploy: Trigger::Stored,
+        auto_preview: Trigger::Stored,
+    };
 
     fn stored_git(provider: &str) -> Value {
         json!({"provider": provider, "url": "u", "git_token_id": "token-1"})
@@ -690,7 +771,7 @@ mod tests {
             tag: "1".into(),
             git: None,
         };
-        let to_git = application_switch_request(&app, &git).unwrap();
+        let to_git = application_switch_request(&app, &git, STORED).unwrap();
         assert_eq!(
             (
                 to_git["auto_deploy"].clone(),
@@ -698,7 +779,7 @@ mod tests {
             ),
             (json!(true), json!(true))
         );
-        let to_image = application_switch_request(&app, &image).unwrap();
+        let to_image = application_switch_request(&app, &image, STORED).unwrap();
         assert_eq!(
             (
                 to_image["auto_deploy"].clone(),
@@ -707,6 +788,131 @@ mod tests {
             (json!(false), json!(true))
         );
         assert_eq!(to_image["cpu_architecture"], json!("ARM64"));
+    }
+
+    fn git_source() -> SwitchedSource {
+        SwitchedSource {
+            registry: Value::Null,
+            image_name: String::new(),
+            tag: String::new(),
+            git: Some(Map::new()),
+        }
+    }
+
+    fn image_source() -> SwitchedSource {
+        SwitchedSource {
+            registry: json!({"id": "registry-1"}),
+            image_name: "nginx".into(),
+            tag: "1".into(),
+            git: None,
+        }
+    }
+
+    fn stored_job(job_type: &str, source: Value) -> Job {
+        let schedule = match job_type {
+            "CRON" => json!({"cronjob": {"scheduled_at": "0 3 * * *", "timezone": "Etc/UTC"}}),
+            _ => json!({"on_start": {"arguments": []}}),
+        };
+        serde_json::from_value(
+            json!({"id": "j", "name": "n", "job_type": job_type, "auto_deploy": true,
+            "auto_preview": true, "source": source, "schedule": schedule}),
+        )
+        .unwrap()
+    }
+
+    /// The switch request of each kind, to an image and to Git. Every stored trigger is on, but the `auto_deploy` of
+    /// the image application.
+    fn switch_requests(triggers: Triggers) -> Vec<(&'static str, Value)> {
+        let git_app = json!({"id": "a", "name": "web", "auto_deploy": true, "auto_preview": true,
+            "git_repository": {"provider": "GITHUB", "url": "u"}});
+        let image_app =
+            json!({"id": "a", "name": "web", "auto_deploy": false, "auto_preview": true});
+        let container =
+            json!({"id": "c", "name": "api", "auto_deploy": true, "auto_preview": true});
+        let git_job = json!({"docker": {"git_repository": {"provider": "GITHUB", "url": "u"}}});
+        let image_job = json!({"image": {"image_name": "nginx", "tag": "1", "registry_id": "r"}});
+        let application =
+            |app, source| Value::Object(application_switch_request(app, source, triggers).unwrap());
+        let container_request =
+            |source| Value::Object(container_switch_request(&container, source, triggers));
+        let job = |job_type, stored: &Value, source| {
+            job_switch_request(&stored_job(job_type, stored.clone()), source, triggers)
+        };
+        vec![
+            (
+                "application to image",
+                application(&git_app, &image_source()),
+            ),
+            ("application to Git", application(&image_app, &git_source())),
+            ("container to image", container_request(&image_source())),
+            ("container to Git", container_request(&git_source())),
+            ("cronjob to image", job("CRON", &git_job, &image_source())),
+            ("cronjob to Git", job("CRON", &image_job, &git_source())),
+            (
+                "lifecycle to image",
+                job("LIFECYCLE", &git_job, &image_source()),
+            ),
+            (
+                "lifecycle to Git",
+                job("LIFECYCLE", &image_job, &git_source()),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_stored_triggers_are_sent_when_no_flag_gives_them() {
+        for (name, req) in switch_requests(STORED) {
+            let auto_deploy = !name.starts_with("application");
+            assert_eq!(
+                (req["auto_deploy"].clone(), req["auto_preview"].clone()),
+                (json!(auto_deploy), json!(true)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_given_triggers_replace_the_stored_ones_for_each_kind() {
+        let trigger = [Trigger::Stored, Trigger::Given(true), Trigger::Given(false)];
+        for auto_deploy in trigger {
+            for auto_preview in trigger {
+                let given = switch_requests(Triggers {
+                    auto_deploy,
+                    auto_preview,
+                });
+                for ((name, mut expected), (_, req)) in
+                    switch_requests(STORED).into_iter().zip(given)
+                {
+                    if let Trigger::Given(value) = auto_deploy {
+                        expected["auto_deploy"] = json!(value);
+                    }
+                    if let Trigger::Given(value) = auto_preview {
+                        expected["auto_preview"] = json!(value);
+                    }
+                    assert_eq!(req, expected, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_given_trigger_answered_as_stored_calls_for_a_second_edit() {
+        let container =
+            json!({"id": "c", "name": "api", "auto_deploy": true, "auto_preview": false});
+        let triggers = Triggers {
+            auto_deploy: Trigger::Given(false),
+            auto_preview: Trigger::Given(true),
+        };
+        let sent = Value::Object(container_switch_request(
+            &container,
+            &image_source(),
+            triggers,
+        ));
+        assert!(triggers_reset(&sent, Some(&container)));
+        assert!(!triggers_reset(
+            &sent,
+            Some(&json!({"auto_deploy": false, "auto_preview": true}))
+        ));
     }
 
     #[test]
@@ -720,7 +926,7 @@ mod tests {
             tag: "1".into(),
             git: None,
         };
-        let req = container_switch_request(&container, &source);
+        let req = container_switch_request(&container, &source, STORED);
         assert_eq!(
             req["ports"],
             json!([{"id": "port-1", "name": "p80", "internal_port": 80, "external_port": 443,
@@ -748,7 +954,7 @@ mod tests {
                 "source": {"docker": {"git_repository": {"provider": "GITHUB", "url": "u"}}}, "schedule": schedule}))
             .unwrap();
             assert_eq!(
-                job_switch_request(&job, &source)["cpu_architecture"],
+                job_switch_request(&job, &source, STORED)["cpu_architecture"],
                 json!("ARM64"),
                 "{job_type}"
             );
@@ -816,7 +1022,7 @@ mod tests {
             tag: "1.4.2".into(),
             git: None,
         };
-        let req = container_switch_request(&container, &source);
+        let req = container_switch_request(&container, &source, STORED);
         assert_eq!(
             req["source"],
             json!({"image": {"registry_id": "registry-1", "image_name": "acme/web", "tag": "1.4.2"}})
