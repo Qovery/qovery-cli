@@ -113,6 +113,10 @@ case("cluster deploy confirmed", C + ["deploy", "-r", "0", "-y", "-f", "ClusterI
 case("cluster deploy upgrade", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
      fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING"))])
 case("cluster deploy upgrade dry run", C + ["deploy", "-c", "-r", "0", "-k", "1.31", "-f", "ClusterId=c-1"], fixtures=ST1)
+case("cluster deploy upgrade already on version", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.30", "-f", "ClusterId=c-1"])
+case("cluster deploy upgrade skips clusters already on version", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.30", "-f", "ClusterId=c-1,c-3", "-f", "CurrentStatus=DEPLOYED,STOPPED"],
+     fixtures=[fx("GET", "/organization/org-2/cluster/c-3/status", body=cstatus("c-3", "DEPLOYED")),
+               fx("POST", "/cluster/c-3/upgrade", 200, cstatus("c-3", "DEPLOYING"))])
 case("cluster deploy pending cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", body=cstatus("c-1", "DEPLOYING"))])
 case("cluster deploy request error", C + ["deploy", "-c", "-r", "0", "-y", "-f", "ClusterId=c-1"],

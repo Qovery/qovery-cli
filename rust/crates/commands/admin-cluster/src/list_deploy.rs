@@ -418,6 +418,28 @@ impl DeployService {
             );
         }
         let mut processed: Vec<ClusterDetails> = Vec::new();
+        let clusters: Vec<ClusterDetails> = match &self.upgrade_cluster_new_k8s_version {
+            Some(target_version) => {
+                let (to_upgrade, already_on_version) =
+                    split_clusters_already_on_version(clusters, target_version);
+                for cluster in already_on_version {
+                    println(format!(
+                        "[Organization '{}' - Cluster '{}'] - Already running on version {}, skipping upgrade to {}",
+                        cluster.organization_name,
+                        cluster.cluster_name,
+                        cluster.cluster_k8s_version,
+                        target_version
+                    ));
+                    processed.push(cluster);
+                }
+                if to_upgrade.is_empty() {
+                    println("No more deployment to process");
+                    return Ok((processed, Vec::new()));
+                }
+                to_upgrade
+            }
+            None => clusters.to_vec(),
+        };
         // Go map: iteration order is random, insertion order is kept here
         let mut deploying: Vec<ClusterDetails> = Vec::new();
         let mut pending: Vec<ClusterDetails> = Vec::new();
@@ -515,6 +537,37 @@ impl DeployService {
         println("No more deployment to process");
         Ok((processed, pending))
     }
+}
+
+/// Port of `splitClustersAlreadyOnVersion`: the upgrade endpoint refuses clusters already on
+/// the target version or newer, and the batch would report an error for each.
+fn split_clusters_already_on_version(
+    clusters: &[ClusterDetails],
+    target_version: &str,
+) -> (Vec<ClusterDetails>, Vec<ClusterDetails>) {
+    clusters
+        .iter()
+        .cloned()
+        .partition(|c| !is_running_version_or_newer(&c.cluster_k8s_version, target_version))
+}
+
+/// Port of `isRunningVersionOrNewer`: major.minor only; an unparsable version is never skipped.
+fn is_running_version_or_newer(current_version: &str, target_version: &str) -> bool {
+    match (
+        parse_major_minor(current_version),
+        parse_major_minor(target_version),
+    ) {
+        (Some(current), Some(target)) => current >= target,
+        _ => false,
+    }
+}
+
+fn parse_major_minor(version: &str) -> Option<(i64, i64)> {
+    let trimmed = version.trim();
+    let mut parts = trimmed.strip_prefix('v').unwrap_or(trimmed).splitn(3, '.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
 }
 
 pub use qovery_services::is_terminal_cluster_state;
@@ -768,6 +821,46 @@ mod tests {
                 .unwrap()
                 .starts_with("Filter property 'Foo' not available: valid values are: ")
         );
+    }
+
+    #[test]
+    fn running_version_or_newer() {
+        for (current, target, want) in [
+            ("1.36", "1.36", true),
+            ("1.37", "1.36", true),
+            ("2.0", "1.36", true),
+            ("1.36.2", "1.36", true),
+            ("v1.36", "1.36", true),
+            ("1.35", "1.36", false),
+            ("1.9", "1.36", false),
+            ("", "1.36", false),
+            ("unknown", "1.36", false),
+            ("1.36", "latest", false),
+        ] {
+            assert_eq!(
+                is_running_version_or_newer(current, target),
+                want,
+                "{current} vs {target}"
+            );
+        }
+    }
+
+    #[test]
+    fn clusters_already_on_version_are_set_aside() {
+        let clusters: Vec<ClusterDetails> =
+            [("a", "1.35"), ("b", "1.36"), ("c", "1.37"), ("d", "")]
+                .into_iter()
+                .map(|(id, version)| ClusterDetails {
+                    cluster_id: id.into(),
+                    cluster_k8s_version: version.into(),
+                    ..Default::default()
+                })
+                .collect();
+        let (to_upgrade, already_on_version) = split_clusters_already_on_version(&clusters, "1.36");
+        let ids =
+            |cs: Vec<ClusterDetails>| cs.into_iter().map(|c| c.cluster_id).collect::<Vec<_>>();
+        assert_eq!(ids(to_upgrade), vec!["a", "d"]);
+        assert_eq!(ids(already_on_version), vec!["b", "c"]);
     }
 
     #[test]

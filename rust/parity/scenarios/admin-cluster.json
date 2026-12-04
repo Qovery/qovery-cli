@@ -488,6 +488,64 @@
    ]
   },
   {
+   "name": "cluster deploy upgrade already on version",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.30",
+    "-f",
+    "ClusterId=c-1"
+   ]
+  },
+  {
+   "name": "cluster deploy upgrade skips clusters already on version",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.30",
+    "-f",
+    "ClusterId=c-1,c-3",
+    "-f",
+    "CurrentStatus=DEPLOYED,STOPPED"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-2/cluster/c-3/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-3",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-3/upgrade",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-3",
+      "status": "DEPLOYING",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    }
+   ]
+  },
+  {
    "name": "cluster deploy pending cluster",
    "args": [
     "admin",
