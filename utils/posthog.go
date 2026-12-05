@@ -26,6 +26,8 @@ type CommandExecutionProperties struct {
 	DurationMillis   int64
 	ErrorCode        string
 	SafeErrorMessage string
+	APIOperation     string
+	HTTPStatus       int
 }
 
 func Capture(command *cobra.Command) {
@@ -74,6 +76,12 @@ func commandExecutionPostHogProperties(execution CommandExecutionProperties) pos
 	}
 	if execution.SafeErrorMessage != "" {
 		properties["safe_error_message"] = execution.SafeErrorMessage
+	}
+	if execution.APIOperation != "" {
+		properties["api_operation"] = execution.APIOperation
+	}
+	if execution.HTTPStatus != 0 {
+		properties["http_status"] = execution.HTTPStatus
 	}
 
 	return properties

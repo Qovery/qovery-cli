@@ -242,6 +242,8 @@ impl orchestrator::Progress for AttemptTelemetry<'_, '_> {
         if execution.result == orchestrator::PHASE_RESULT_FAILED {
             properties.error_code = execution.error_code;
             properties.safe_error_message = execution.safe_error_message;
+            properties.api_operation = execution.api_operation;
+            properties.http_status = execution.http_status;
         }
         self.attempt
             .capture(self.ctx, telemetry::PHASE_FINISHED_EVENT_NAME, properties);
@@ -293,6 +295,7 @@ fn run_up(ctx: &Ctx) {
         qovery_core::exit(130);
     }
     let (error_code, safe_message) = demo_failure_details(&err);
+    let (api_operation, http_status) = demo_failure_api_details(&err);
     attempt.capture(
         ctx,
         telemetry::END_OF_EXECUTION_ERROR_EVENT_NAME,
@@ -301,6 +304,8 @@ fn run_up(ctx: &Ctx) {
             phase: attempt.failed_phase.clone(),
             error_code,
             safe_error_message: safe_message.clone(),
+            api_operation,
+            http_status,
             ..Default::default()
         },
     );
@@ -460,6 +465,7 @@ fn run_demo_up(
         cancel,
         orchestrator::Config {
             organization_id: organization.id.clone(),
+            organization_name: organization.name.clone(),
             cluster_name: cluster_name.clone(),
             cpu_architecture: detect_architecture(),
             ..Default::default()
