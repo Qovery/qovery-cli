@@ -68,6 +68,8 @@ pub(crate) struct PhaseExecution {
     pub duration: Duration,
     pub error_code: String,
     pub safe_error_message: String,
+    pub api_operation: String,
+    pub http_status: u16,
 }
 
 /// `demoProgress`.
@@ -86,6 +88,7 @@ impl Progress for () {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Config {
     pub organization_id: String,
+    pub organization_name: String,
     pub cluster_name: String,
     pub cpu_architecture: String,
     pub operator_timeout: Duration,
@@ -172,7 +175,14 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                     .api
                     .ensure_on_premise_credentials(&cfg.organization_id)
                     .map_err(|e| {
-                        demo_qovery_api_failure(e.prefixed("cannot resolve On-Premise credentials"))
+                        if e.credentials_creation {
+                            return demo_credentials_creation_failure(&cfg, e);
+                        }
+                        demo_organization_access_failure(
+                            &cfg,
+                            API_OPERATION_LIST_ON_PREMISE_CREDENTIALS,
+                            e.prefixed("cannot resolve On-Premise credentials"),
+                        )
                     })?;
                 match o.api.find_cluster(&cfg.organization_id, &cfg.cluster_name) {
                     Err(e) if e.not_a_demo => {
@@ -184,7 +194,9 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                             e.wrap(message),
                         ))
                     }
-                    Err(e) => Err(demo_qovery_api_failure(
+                    Err(e) => Err(demo_organization_access_failure(
+                        &cfg,
+                        API_OPERATION_FIND_CLUSTER,
                         e.prefixed("cannot look up Qovery cluster"),
                     )),
                     Ok((id, found)) => {
@@ -248,19 +260,19 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                 cluster_id = o
                     .api
                     .create_cluster(&cfg.organization_id, &cfg.cluster_name, &credential)
-                    .map_err(|e| demo_qovery_api_failure(e.prefixed("cannot create Qovery cluster")))?;
+                    .map_err(|e| demo_qovery_api_failure(API_OPERATION_CREATE_CLUSTER, e.prefixed("cannot create Qovery cluster")))?;
                 o.progress.cluster_resolved(&cluster_id);
             }
             o.api
                 .configure_operator(&cfg.organization_id, &cluster_id, &cfg.cpu_architecture)
-                .map_err(|e| demo_qovery_api_failure(e.prefixed("cannot configure the Qovery Operator for the local demo")))?;
+                .map_err(|e| demo_qovery_api_failure(API_OPERATION_CONFIGURE_OPERATOR, e.prefixed("cannot configure the Qovery Operator for the local demo")))?;
             bootstrap = o
                 .api
                 .get_operator_bootstrap(&cfg.organization_id, &cluster_id)
-                .map_err(|_| demo_qovery_api_failure(DemoError::new("cannot retrieve the Qovery Operator bootstrap")))?;
+                .map_err(|e| demo_qovery_api_failure(API_OPERATION_OPERATOR_BOOTSTRAP, demo_redacted_api_error(&e, "cannot retrieve the Qovery Operator bootstrap")))?;
             o.api
                 .attach_operator(&cfg.organization_id, &cluster_id)
-                .map_err(|e| demo_qovery_api_failure(e.prefixed("cannot attach the cluster to the Qovery Operator path")))?;
+                .map_err(|e| demo_qovery_api_failure(API_OPERATION_ATTACH_OPERATOR, e.prefixed("cannot attach the cluster to the Qovery Operator path")))?;
             if o.local.install_operator(cancel, &bootstrap).is_err() {
                 return Err(new_demo_failure(
                     ERROR_OPERATOR_INSTALL,
@@ -289,7 +301,7 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
             let current_status = o
                 .api
                 .get_cluster_status(&cfg.organization_id, &cluster_id)
-                .map_err(|e| demo_qovery_api_failure(e.prefixed("cannot read cluster deployment status")))?;
+                .map_err(|e| demo_qovery_api_failure(API_OPERATION_CLUSTER_STATUS, e.prefixed("cannot read cluster deployment status")))?;
             let deadline = o.clock.now() + from_std(cfg.deployment_timeout);
             if is_demo_deployment_in_progress(&current_status) {
                 write_to(
@@ -301,7 +313,7 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
             let initial_status = o
                 .api
                 .deploy_cluster(&cfg.organization_id, &cluster_id)
-                .map_err(|e| demo_qovery_api_failure(e.prefixed("cannot trigger cluster deployment")))?;
+                .map_err(|e| demo_qovery_api_failure(API_OPERATION_DEPLOY_CLUSTER, e.prefixed("cannot trigger cluster deployment")))?;
             status = o.wait_for_deployment(cancel, &cfg, &cluster_id, initial_status, deadline)?;
             Ok(())
         }) {
@@ -373,6 +385,7 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
             } else {
                 execution.result = PHASE_RESULT_FAILED.to_string();
                 (execution.error_code, execution.safe_error_message) = demo_failure_details(err);
+                (execution.api_operation, execution.http_status) = demo_failure_api_details(err);
             }
         }
         self.progress.phase_finished(execution);
@@ -465,7 +478,10 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                 .api
                 .get_operator_status(&cfg.organization_id, cluster_id)
                 .map_err(|e| {
-                    demo_qovery_api_failure(e.prefixed("cannot read Qovery Operator status"))
+                    demo_qovery_api_failure(
+                        API_OPERATION_OPERATOR_STATUS,
+                        e.prefixed("cannot read Qovery Operator status"),
+                    )
                 })?;
             let now = self.clock.now();
             if operator_status_ready(&status, now) {
@@ -522,7 +538,10 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                 .api
                 .get_cluster_status(&cfg.organization_id, cluster_id)
                 .map_err(|e| {
-                    demo_qovery_api_failure(e.prefixed("cannot read cluster deployment status"))
+                    demo_qovery_api_failure(
+                        API_OPERATION_CLUSTER_STATUS,
+                        e.prefixed("cannot read cluster deployment status"),
+                    )
                 })?;
         }
     }
@@ -550,7 +569,10 @@ impl<A: DemoApi, L: DemoLocal, C: Clock, P: Progress> Orchestrator<A, L, C, P> {
                 .api
                 .get_cluster_status(&cfg.organization_id, cluster_id)
                 .map_err(|e| {
-                    demo_qovery_api_failure(e.prefixed("cannot read cluster deployment status"))
+                    demo_qovery_api_failure(
+                        API_OPERATION_CLUSTER_STATUS,
+                        e.prefixed("cannot read cluster deployment status"),
+                    )
                 })?;
             if !is_demo_deployment_in_progress(&status) {
                 return Ok(());
@@ -698,6 +720,7 @@ mod tests {
         events: Option<Events>,
         cluster_found: bool,
         find_err: Option<DemoError>,
+        credentials_err: Option<DemoError>,
         bootstrap: Option<Bootstrap>,
         operator_statuses: Vec<OperatorStatus>,
         cluster_statuses: Vec<&'static str>,
@@ -721,6 +744,9 @@ mod tests {
         fn ensure_on_premise_credentials(&mut self, _: &str) -> Result<Credential, DemoError> {
             self.event("credentials");
             self.ensure_credentials_calls += 1;
+            if let Some(e) = &self.credentials_err {
+                return Err(e.clone());
+            }
             Ok(Credential {
                 id: "credential-id".into(),
                 name: "on-premise".into(),
@@ -897,6 +923,7 @@ mod tests {
     fn test_config() -> Config {
         Config {
             organization_id: "organization-id".into(),
+            organization_name: String::new(),
             cluster_name: "local-demo-user".into(),
             cpu_architecture: "ARM64".into(),
             operator_timeout: Duration::from_secs(60),
@@ -1535,6 +1562,118 @@ mod tests {
             );
             assert_eq!((code.to_string(), safe.clone()), demo_failure_details(&err));
         }
+    }
+
+    fn api_error(status: u16, message: &str) -> DemoError {
+        DemoError {
+            api_status: Some(status),
+            ..DemoError::new(message)
+        }
+    }
+
+    #[test]
+    fn points_to_the_context_organization_when_the_login_cannot_access_it() {
+        let api = FakeApi {
+            credentials_err: Some(api_error(403, "403 Forbidden")),
+            ..Default::default()
+        };
+        let (mut o, _) = orchestrator(
+            api,
+            FakeLocal::default(),
+            clock(now()),
+            RecordingProgress::default(),
+        );
+        let mut cfg = test_config();
+        cfg.organization_id = "3332b066-92fa-4c88-9d94-b398439c9ac1".into();
+        cfg.organization_name = "Acme".into();
+
+        let err = o.up(Cancel::new(), cfg).unwrap_err();
+
+        assert!(
+            err.message
+                .contains(r#"organization "Acme" (3332b066-92fa-4c88-9d94-b398439c9ac1)"#)
+        );
+        assert!(err.message.contains(
+            "https://console.qovery.com/organization/3332b066-92fa-4c88-9d94-b398439c9ac1"
+        ));
+        assert!(err.message.contains("`qovery context set`"));
+        let mut last = o.progress.phases.last().unwrap().0.clone();
+        last.duration = Duration::ZERO;
+        assert_eq!(
+            PhaseExecution {
+                phase: PHASE_CREDENTIALS_AND_CLUSTER.into(),
+                result: PHASE_RESULT_FAILED.into(),
+                duration: Duration::ZERO,
+                error_code: ERROR_QOVERY_API.into(),
+                safe_error_message: "A Qovery API request failed.".into(),
+                api_operation: API_OPERATION_LIST_ON_PREMISE_CREDENTIALS.into(),
+                http_status: 403,
+            },
+            last
+        );
+    }
+
+    #[test]
+    fn reports_the_failed_api_call_without_the_context_hint_on_other_errors() {
+        for (status, message) in [(401, "Unauthorized"), (502, "Bad Gateway")] {
+            let api = FakeApi {
+                find_err: Some(api_error(status, message)),
+                ..Default::default()
+            };
+            let (mut o, _) = orchestrator(
+                api,
+                FakeLocal::default(),
+                clock(now()),
+                RecordingProgress::default(),
+            );
+
+            let err = o.up(Cancel::new(), test_config()).unwrap_err();
+
+            assert!(!err.message.contains("qovery context set"), "{status}");
+            assert_eq!(
+                (API_OPERATION_FIND_CLUSTER.to_string(), status),
+                demo_failure_api_details(&err)
+            );
+            let last = &o.progress.phases.last().unwrap().0;
+            assert_eq!(
+                (API_OPERATION_FIND_CLUSTER, status),
+                (last.api_operation.as_str(), last.http_status)
+            );
+        }
+    }
+
+    #[test]
+    fn explains_the_missing_permission_when_credentials_cannot_be_created() {
+        let forbidden = api_error(403, "403 Forbidden");
+        let api = FakeApi {
+            credentials_err: Some(DemoError {
+                credentials_creation: true,
+                ..forbidden.prefixed(ERR_DEMO_CREDENTIALS_CREATION)
+            }),
+            ..Default::default()
+        };
+        let (mut o, _) = orchestrator(
+            api,
+            FakeLocal::default(),
+            clock(now()),
+            RecordingProgress::default(),
+        );
+        let mut cfg = test_config();
+        cfg.organization_name = "Acme".into();
+
+        let err = o.up(Cancel::new(), cfg).unwrap_err();
+
+        assert!(err.message.contains("permission to manage infrastructure"));
+        assert!(
+            err.message
+                .contains("https://console.qovery.com/organization/organization-id")
+        );
+        assert!(!err.message.contains("cannot access"));
+        let last = &o.progress.phases.last().unwrap().0;
+        assert_eq!(
+            (API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS, 403),
+            (last.api_operation.as_str(), last.http_status)
+        );
     }
 
     // --- demo_destroy_test.go ---

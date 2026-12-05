@@ -1590,6 +1590,7 @@ func TestCallDemoAPIRetriesOnceWithAFreshClientOnUnauthorized(t *testing.T) {
 
 func TestCallDemoAPIKeepsTheUnauthorizedStatusWhenTheSessionCannotBeRefreshed(t *testing.T) {
 	t.Setenv("QOVERY_CLI_ACCESS_TOKEN", "")
+	t.Setenv("Q_CLI_ACCESS_TOKEN", "")
 	t.Setenv("HOME", t.TempDir())
 	_, _, err := callDemoAPI(&demoQoveryAPI{}, func(*qovery.APIClient) (*qovery.ClusterStatus, *http.Response, error) {
 		return nil, &http.Response{StatusCode: http.StatusUnauthorized}, errors.New("401 Unauthorized")

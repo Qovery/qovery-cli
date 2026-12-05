@@ -85,12 +85,11 @@ func demoQoveryAPIFailure(operation string, err error) error {
 }
 
 func demoOrganizationAccessFailure(cfg demoConfig, operation string, err error) error {
-	status := demoHTTPStatus(err)
-	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+	if demoHTTPStatus(err) != http.StatusForbidden {
 		return demoQoveryAPIFailure(operation, err)
 	}
 	return demoQoveryAPIFailure(operation, fmt.Errorf(
-		"%w\nYour CLI context points to the organization %s, which your current Qovery login cannot access.\nOpen it in the Console to check: %s\nThen run `qovery context set` to pick another organization, or `qovery auth` to log in with another account, and run `qovery demo up` again.",
+		"%w\nYour CLI context points to the organization %s, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: %s",
 		err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
 	))
 }

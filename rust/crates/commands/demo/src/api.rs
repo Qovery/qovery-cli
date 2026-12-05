@@ -657,12 +657,17 @@ impl DemoApi for QoveryApi {
         {
             return demo_credential_from_qovery(first);
         }
-        let created = self.call_json(
-            Method::POST,
-            &path,
-            &[],
-            Some(&json!({"name": "on-premise"})),
-        )?;
+        let created = self
+            .call_json(
+                Method::POST,
+                &path,
+                &[],
+                Some(&json!({"name": "on-premise"})),
+            )
+            .map_err(|e| DemoError {
+                credentials_creation: true,
+                ..e.prefixed(ERR_DEMO_CREDENTIALS_CREATION)
+            })?;
         demo_credential_from_qovery(&created)
     }
 
@@ -767,8 +772,9 @@ impl DemoApi for QoveryApi {
             None => None,
             Some(t) => Some(
                 DateTime::parse_from_rfc3339(t)
-                    .map_err(|_| {
-                        DemoError::new(format!(
+                    .map_err(|_| DemoError {
+                        api_status: Some(200),
+                        ..DemoError::new(format!(
                             "parsing time {} as \"2006-01-02T15:04:05Z07:00\"",
                             quote(t)
                         ))
@@ -1398,9 +1404,12 @@ mod tests {
 
     const CLUSTER_STATUS: &str = "GET /organization/organization-id/cluster/cluster-id/status";
 
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn call_retries_once_with_a_fresh_client_on_unauthorized() {
-        // SAFETY: no other test of this crate reads the environment concurrently.
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: the other tests of this crate that touch the environment hold ENV_LOCK.
         unsafe { std::env::set_var("QOVERY_CLI_ACCESS_TOKEN", "qov_test-token") };
         let server = FakePlatformServer::new("");
         server.fail_once(CLUSTER_STATUS, 401, "");
@@ -1426,6 +1435,46 @@ mod tests {
             .get_cluster_status("organization-id", "cluster-id")
             .unwrap_err();
         assert_eq!("500 Internal Server Error", err.to_string());
+        assert_eq!(vec![CLUSTER_STATUS], server.requests());
+        assert_eq!(Some(500), err.api_status);
+    }
+
+    #[test]
+    fn call_keeps_the_unauthorized_status_when_the_session_cannot_be_refreshed() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let home =
+            std::env::temp_dir().join(format!("qovery-demo-test-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let saved: Vec<_> = ["QOVERY_CLI_ACCESS_TOKEN", "Q_CLI_ACCESS_TOKEN", "HOME"]
+            .into_iter()
+            .map(|k| (k, std::env::var_os(k)))
+            .collect();
+        // SAFETY: the other tests of this crate that touch the environment hold ENV_LOCK.
+        unsafe {
+            std::env::set_var("QOVERY_CLI_ACCESS_TOKEN", "");
+            std::env::set_var("Q_CLI_ACCESS_TOKEN", "");
+            std::env::set_var("HOME", &home);
+        }
+        let server = FakePlatformServer::new("");
+        server.fail(CLUSTER_STATUS, 401, "");
+
+        let err = server
+            .api()
+            .get_cluster_status("organization-id", "cluster-id")
+            .unwrap_err();
+
+        for (k, v) in saved {
+            // SAFETY: as above.
+            unsafe {
+                match v {
+                    Some(v) => std::env::set_var(k, v),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(err.to_string().contains("qovery auth"), "{err}");
+        assert_eq!(Some(401), err.api_status);
         assert_eq!(vec![CLUSTER_STATUS], server.requests());
     }
 
