@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -295,4 +297,92 @@ func (r *missingCommandsDemoRunner) LookPath(name string) error {
 		return errors.New("executable file not found in $PATH")
 	}
 	return nil
+}
+
+func TestDemoUpPointsToTheContextOrganizationWhenTheLoginCannotAccessIt(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			progress := &recordingDemoProgress{}
+			orchestrator := demoOrchestrator{
+				api:      &fakeDemoAPI{credentialsErr: &demoAPIError{statusCode: status, err: errors.New(http.StatusText(status))}},
+				local:    &fakeDemoLocal{},
+				clock:    &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
+				out:      &bytes.Buffer{},
+				progress: progress,
+			}
+			cfg := testDemoConfig()
+			cfg.OrganizationID = "3332b066-92fa-4c88-9d94-b398439c9ac1"
+			cfg.OrganizationName = "Acme"
+
+			err := orchestrator.Up(context.Background(), cfg)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `organization "Acme" (3332b066-92fa-4c88-9d94-b398439c9ac1)`)
+			assert.Contains(t, err.Error(), "https://console.qovery.com/organization/3332b066-92fa-4c88-9d94-b398439c9ac1")
+			assert.Contains(t, err.Error(), "`qovery context set`")
+			last := progress.phases[len(progress.phases)-1].demoPhaseExecution
+			last.Duration = 0
+			assert.Equal(t, demoPhaseExecution{
+				Phase:            demoPhaseCredentialsAndCluster,
+				Result:           demoPhaseResultFailed,
+				ErrorCode:        demoErrorQoveryAPI,
+				SafeErrorMessage: "A Qovery API request failed.",
+				APIOperation:     demoAPIOperationListOnPremiseCredentials,
+				HTTPStatus:       status,
+			}, last)
+		})
+	}
+}
+
+func TestDemoUpReportsTheFailedAPICallWithoutTheContextHintOnServerErrors(t *testing.T) {
+	progress := &recordingDemoProgress{}
+	orchestrator := demoOrchestrator{
+		api:      &fakeDemoAPI{findErr: &demoAPIError{statusCode: http.StatusBadGateway, err: errors.New("502 Bad Gateway")}},
+		local:    &fakeDemoLocal{},
+		clock:    &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
+		out:      &bytes.Buffer{},
+		progress: progress,
+	}
+
+	err := orchestrator.Up(context.Background(), testDemoConfig())
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "qovery context set")
+	operation, status := demoFailureAPIDetails(err)
+	assert.Equal(t, demoAPIOperationFindCluster, operation)
+	assert.Equal(t, http.StatusBadGateway, status)
+	last := progress.phases[len(progress.phases)-1]
+	assert.Equal(t, demoAPIOperationFindCluster, last.APIOperation)
+	assert.Equal(t, http.StatusBadGateway, last.HTTPStatus)
+}
+
+func TestDemoRedactedAPIErrorKeepsOnlyTheHTTPStatus(t *testing.T) {
+	err := demoRedactedAPIError(&demoAPIError{statusCode: http.StatusNotFound, err: errors.New("token=secret")}, "cannot retrieve the Qovery Operator bootstrap")
+
+	assert.Equal(t, "cannot retrieve the Qovery Operator bootstrap", err.Error())
+	assert.Equal(t, http.StatusNotFound, demoHTTPStatus(err))
+}
+
+func TestDemoUpExplainsTheMissingPermissionWhenCredentialsCannotBeCreated(t *testing.T) {
+	progress := &recordingDemoProgress{}
+	forbidden := &demoAPIError{statusCode: http.StatusForbidden, err: errors.New("403 Forbidden")}
+	orchestrator := demoOrchestrator{
+		api:      &fakeDemoAPI{credentialsErr: fmt.Errorf("%w: %w", errDemoCredentialsCreation, forbidden)},
+		local:    &fakeDemoLocal{},
+		clock:    &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
+		out:      &bytes.Buffer{},
+		progress: progress,
+	}
+	cfg := testDemoConfig()
+	cfg.OrganizationName = "Acme"
+
+	err := orchestrator.Up(context.Background(), cfg)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "permission to manage infrastructure")
+	assert.Contains(t, err.Error(), "https://console.qovery.com/organization/organization-id")
+	assert.NotContains(t, err.Error(), "cannot access")
+	last := progress.phases[len(progress.phases)-1]
+	assert.Equal(t, demoAPIOperationCreateOnPremiseCredentials, last.APIOperation)
+	assert.Equal(t, http.StatusForbidden, last.HTTPStatus)
 }

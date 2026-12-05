@@ -84,6 +84,7 @@ var demoUpCmd = &cobra.Command{
 		}
 		if err != nil {
 			errorCode, safeMessage := demoFailureDetails(err)
+			apiOperation, httpStatus := demoFailureAPIDetails(err)
 			attempt.capture(
 				cmd,
 				utils.EndOfExecutionErrorEventName,
@@ -92,6 +93,8 @@ var demoUpCmd = &cobra.Command{
 					Phase:            attempt.failedPhase,
 					ErrorCode:        errorCode,
 					SafeErrorMessage: safeMessage,
+					APIOperation:     apiOperation,
+					HTTPStatus:       httpStatus,
 				},
 			)
 			attempt.printFailureSummary(cmd, safeMessage)
@@ -119,7 +122,7 @@ func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, d
 			fmt.Errorf("authentication failed; run `qovery auth` first: %w", err),
 		)
 	}
-	organizationID, _, err := utils.CurrentOrganization(true)
+	organizationID, organizationName, err := utils.CurrentOrganization(true)
 	if err != nil {
 		return newDemoFailure(
 			demoErrorOrganization,
@@ -157,9 +160,10 @@ func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, d
 		progress: progress,
 	}
 	err = orchestrator.Up(ctx, demoConfig{
-		OrganizationID:  string(organizationID),
-		ClusterName:     demoClusterName,
-		CPUArchitecture: detectArchitecture(),
+		OrganizationID:   string(organizationID),
+		OrganizationName: string(organizationName),
+		ClusterName:      demoClusterName,
+		CPUArchitecture:  detectArchitecture(),
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(debugLog, "\nERROR: %v\n", err)
@@ -208,6 +212,8 @@ func (t *demoAttemptTelemetry) PhaseFinished(execution demoPhaseExecution) {
 	if execution.Result == demoPhaseResultFailed {
 		properties.ErrorCode = execution.ErrorCode
 		properties.SafeErrorMessage = execution.SafeErrorMessage
+		properties.APIOperation = execution.APIOperation
+		properties.HTTPStatus = execution.HTTPStatus
 	}
 	t.attempt.capture(t.command, utils.PhaseFinishedEventName, properties)
 }
@@ -285,13 +291,19 @@ func callDemoAPI[T any](a *demoQoveryAPI, call func(*qovery.APIClient) (*T, *htt
 	if response != nil && response.StatusCode == http.StatusUnauthorized {
 		tokenType, token, tokenErr := utils.GetAccessToken(false)
 		if tokenErr != nil {
-			return nil, response, fmt.Errorf("the Qovery session expired and cannot be refreshed; run `qovery auth` and retry: %w", tokenErr)
+			return nil, response, &demoAPIError{
+				statusCode: response.StatusCode,
+				err:        fmt.Errorf("the Qovery session expired and cannot be refreshed; run `qovery auth` and retry: %w", tokenErr),
+			}
 		}
 		a.client = utils.GetQoveryClient(tokenType, token)
 		result, response, err = call(a.client)
 	}
 	if err == nil && result == nil {
 		return nil, response, errors.New("qovery API returned an empty response")
+	}
+	if err != nil && response != nil {
+		err = &demoAPIError{statusCode: response.StatusCode, err: err}
 	}
 	return result, response, err
 }
@@ -320,7 +332,7 @@ func (a *demoQoveryAPI) EnsureOnPremiseCredentials(ctx context.Context, organiza
 			Execute()
 	})
 	if err != nil {
-		return demoCredential{}, err
+		return demoCredential{}, fmt.Errorf("%w: %w", errDemoCredentialsCreation, err)
 	}
 	return demoCredentialFromQovery(*created)
 }
@@ -344,6 +356,8 @@ func (a *demoQoveryAPI) FindCluster(ctx context.Context, organizationID string, 
 }
 
 var errDemoInterrupted = errors.New("demo installation interrupted")
+
+var errDemoCredentialsCreation = errors.New("cannot create On-Premise credentials")
 
 var errNotADemoCluster = errors.New("is not a demo cluster; qovery demo only manages demo clusters")
 

@@ -88,6 +88,8 @@ type demoPhaseExecution struct {
 	Duration         time.Duration
 	ErrorCode        string
 	SafeErrorMessage string
+	APIOperation     string
+	HTTPStatus       int
 }
 
 type demoProgress interface {
@@ -97,6 +99,7 @@ type demoProgress interface {
 
 type demoConfig struct {
 	OrganizationID    string
+	OrganizationName  string
 	ClusterName       string
 	CPUArchitecture   string
 	OperatorTimeout   time.Duration
@@ -138,8 +141,11 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 	if err := o.runPhase(ctx, demoPhaseCredentialsAndCluster, "Resolving Qovery On-Premise credentials and cluster", func() error {
 		var err error
 		credential, err = o.api.EnsureOnPremiseCredentials(ctx, cfg.OrganizationID)
+		if errors.Is(err, errDemoCredentialsCreation) {
+			return demoCredentialsCreationFailure(cfg, err)
+		}
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot resolve On-Premise credentials: %w", err))
+			return demoOrganizationAccessFailure(cfg, demoAPIOperationListOnPremiseCredentials, fmt.Errorf("cannot resolve On-Premise credentials: %w", err))
 		}
 		clusterID, clusterFound, err = o.api.FindCluster(ctx, cfg.OrganizationID, cfg.ClusterName)
 		if errors.Is(err, errNotADemoCluster) {
@@ -150,7 +156,7 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 			)
 		}
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot look up Qovery cluster: %w", err))
+			return demoOrganizationAccessFailure(cfg, demoAPIOperationFindCluster, fmt.Errorf("cannot look up Qovery cluster: %w", err))
 		}
 		if clusterFound {
 			o.clusterResolved(clusterID)
@@ -214,20 +220,20 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 			var err error
 			clusterID, err = o.api.CreateCluster(ctx, cfg.OrganizationID, cfg.ClusterName, credential)
 			if err != nil {
-				return demoQoveryAPIFailure(fmt.Errorf("cannot create Qovery cluster: %w", err))
+				return demoQoveryAPIFailure(demoAPIOperationCreateCluster, fmt.Errorf("cannot create Qovery cluster: %w", err))
 			}
 			o.clusterResolved(clusterID)
 		}
 		if err := o.api.ConfigureOperator(ctx, cfg.OrganizationID, clusterID, cfg.CPUArchitecture); err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot configure the Qovery Operator for the local demo: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationConfigureOperator, fmt.Errorf("cannot configure the Qovery Operator for the local demo: %w", err))
 		}
 		var err error
 		bootstrap, err = o.api.GetOperatorBootstrap(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return demoQoveryAPIFailure(errors.New("cannot retrieve the Qovery Operator bootstrap"))
+			return demoQoveryAPIFailure(demoAPIOperationOperatorBootstrap, demoRedactedAPIError(err, "cannot retrieve the Qovery Operator bootstrap"))
 		}
 		if err := o.api.AttachOperator(ctx, cfg.OrganizationID, clusterID); err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot attach the cluster to the Qovery Operator path: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationAttachOperator, fmt.Errorf("cannot attach the cluster to the Qovery Operator path: %w", err))
 		}
 		if err := o.local.InstallOperator(ctx, bootstrap); err != nil {
 			return newDemoFailure(
@@ -253,7 +259,7 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 	if err := o.runPhase(ctx, demoPhasePlatformCatalogDeployment, "Deploying the current self-managed platform catalog", func() error {
 		currentStatus, err := o.api.GetClusterStatus(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot read cluster deployment status: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationClusterStatus, fmt.Errorf("cannot read cluster deployment status: %w", err))
 		}
 		deadline := o.clock.Now().Add(cfg.DeploymentTimeout)
 		if isDemoDeploymentInProgress(currentStatus) {
@@ -264,7 +270,7 @@ func (o *demoOrchestrator) Up(ctx context.Context, cfg demoConfig) error {
 		}
 		initialStatus, err := o.api.DeployCluster(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot trigger cluster deployment: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationDeployCluster, fmt.Errorf("cannot trigger cluster deployment: %w", err))
 		}
 		status, err = o.waitForDeployment(ctx, cfg, clusterID, initialStatus, deadline)
 		return err
@@ -305,12 +311,15 @@ func (o *demoOrchestrator) runPhase(ctx context.Context, phase string, message s
 	result := demoPhaseResultSucceeded
 	errorCode := ""
 	safeErrorMessage := ""
+	apiOperation := ""
+	httpStatus := 0
 	switch {
 	case err != nil && ctx.Err() != nil:
 		result = demoPhaseResultCanceled
 	case err != nil:
 		result = demoPhaseResultFailed
 		errorCode, safeErrorMessage = demoFailureDetails(err)
+		apiOperation, httpStatus = demoFailureAPIDetails(err)
 	}
 	if o.progress != nil {
 		o.progress.PhaseFinished(demoPhaseExecution{
@@ -319,6 +328,8 @@ func (o *demoOrchestrator) runPhase(ctx context.Context, phase string, message s
 			Duration:         duration,
 			ErrorCode:        errorCode,
 			SafeErrorMessage: safeErrorMessage,
+			APIOperation:     apiOperation,
+			HTTPStatus:       httpStatus,
 		})
 	}
 	if result == demoPhaseResultCanceled {
@@ -383,7 +394,7 @@ func (o *demoOrchestrator) waitForOperator(ctx context.Context, cfg demoConfig, 
 	for {
 		status, err := o.api.GetOperatorStatus(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot read Qovery Operator status: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationOperatorStatus, fmt.Errorf("cannot read Qovery Operator status: %w", err))
 		}
 		if operatorStatusReady(status, o.clock.Now()) {
 			return nil
@@ -434,7 +445,7 @@ func (o *demoOrchestrator) waitForDeployment(ctx context.Context, cfg demoConfig
 		var err error
 		status, err = o.api.GetClusterStatus(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return "", demoQoveryAPIFailure(fmt.Errorf("cannot read cluster deployment status: %w", err))
+			return "", demoQoveryAPIFailure(demoAPIOperationClusterStatus, fmt.Errorf("cannot read cluster deployment status: %w", err))
 		}
 	}
 }
@@ -453,7 +464,7 @@ func (o *demoOrchestrator) waitUntilNoDeploymentInProgress(ctx context.Context, 
 		}
 		status, err := o.api.GetClusterStatus(ctx, cfg.OrganizationID, clusterID)
 		if err != nil {
-			return demoQoveryAPIFailure(fmt.Errorf("cannot read cluster deployment status: %w", err))
+			return demoQoveryAPIFailure(demoAPIOperationClusterStatus, fmt.Errorf("cannot read cluster deployment status: %w", err))
 		}
 		if !isDemoDeploymentInProgress(status) {
 			return nil

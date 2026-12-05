@@ -953,6 +953,7 @@ type fakeDemoAPI struct {
 	deployStatus            string
 	operatorCPUArchitecture string
 	configureErr            error
+	credentialsErr          error
 }
 
 func (f *fakeDemoAPI) event(value string) {
@@ -964,6 +965,9 @@ func (f *fakeDemoAPI) event(value string) {
 func (f *fakeDemoAPI) EnsureOnPremiseCredentials(context.Context, string) (demoCredential, error) {
 	f.event("credentials")
 	f.ensureCredentialsCalls++
+	if f.credentialsErr != nil {
+		return demoCredential{}, f.credentialsErr
+	}
 	return demoCredential{ID: "credential-id", Name: "on-premise"}, nil
 }
 
@@ -1584,6 +1588,18 @@ func TestCallDemoAPIRetriesOnceWithAFreshClientOnUnauthorized(t *testing.T) {
 	assert.Same(t, clients[1], api.client)
 }
 
+func TestCallDemoAPIKeepsTheUnauthorizedStatusWhenTheSessionCannotBeRefreshed(t *testing.T) {
+	t.Setenv("QOVERY_CLI_ACCESS_TOKEN", "")
+	t.Setenv("HOME", t.TempDir())
+	_, _, err := callDemoAPI(&demoQoveryAPI{}, func(*qovery.APIClient) (*qovery.ClusterStatus, *http.Response, error) {
+		return nil, &http.Response{StatusCode: http.StatusUnauthorized}, errors.New("401 Unauthorized")
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "qovery auth")
+	assert.Equal(t, http.StatusUnauthorized, demoHTTPStatus(err))
+}
+
 func TestCallDemoAPIDoesNotRetryOtherErrors(t *testing.T) {
 	calls := 0
 	_, _, err := callDemoAPI(&demoQoveryAPI{}, func(*qovery.APIClient) (*qovery.ClusterStatus, *http.Response, error) {
@@ -1593,6 +1609,7 @@ func TestCallDemoAPIDoesNotRetryOtherErrors(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, 1, calls)
+	assert.Equal(t, http.StatusInternalServerError, demoHTTPStatus(err))
 }
 
 func TestCallDemoAPIRejectsAnEmptySuccessfulResponse(t *testing.T) {
