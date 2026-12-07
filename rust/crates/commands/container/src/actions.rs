@@ -13,7 +13,9 @@ use qovery_core::find::find_by_name;
 use qovery_core::resources::environment_id_from_flags_or_exit;
 use qovery_core::{check_error, client, telemetry};
 use qovery_log::pterm::FG_BLUE;
-use qovery_services::{RebootServicesRequest, container_ids, new_services_watch, state};
+use qovery_services::{
+    RebootServicesRequest, container_ids, new_services_watch, path_escape, state,
+};
 use serde_json::json;
 
 const WATCH_USAGE: &str = "Watch container status until it's ready or an error occurs";
@@ -198,7 +200,7 @@ fn run_redeploy(ctx: &Ctx) {
     let watch = new_services_watch(&client, &env_id, container_ids(&list), ctx.bool("watch"));
     check_error(client.execute(
         Method::POST,
-        &format!("/service/{}/deploy", list[0].id),
+        &format!("/service/{}/deploy", path_escape(&list[0].id)),
         &[],
         Some(&json!({})),
     ));
