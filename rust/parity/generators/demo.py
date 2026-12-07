@@ -327,6 +327,14 @@ case("up --kube-context legacy release", KUBE_UP, env=env(LOCAL_KUBE, {"FAKE_HEL
 case("up --kube-context helm warning on stderr", KUBE_UP + ["--skip-catalog"], expect={"exit": 0},
      env=env(LOCAL_KUBE, {"FAKE_HELM_LIST_STDERR": "WARNING: Kubernetes configuration file is group-readable"}, path=BIN_HELM_KUBECTL),
      fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
+case("up --kube-context credentials forbidden points to --organization-id", KUBE_UP + ["--organization-id", "org-1"],
+     env=env(LOCAL_KUBE, path=BIN_HELM_KUBECTL), context=NO_ORG,
+     fixtures=api_ok(creds={"method": "GET", "path": "/organization/org-1/onPremise/credentials", "status": 403, "body": {}}),
+     ignore=UP_FAIL, expect={"exit": 1, "stdout_contains": "Pass another --organization-id"})
+case("up --kube-context credentials creation forbidden", KUBE_UP + ["--organization-id", "org-1"],
+     env=env(LOCAL_KUBE, path=BIN_HELM_KUBECTL), context=NO_ORG,
+     fixtures=api_ok(creds=CREDS_EMPTY, creds_create={"method": "POST", "path": "/organization/org-1/onPremise/credentials", "status": 403, "body": {}}),
+     ignore=UP_FAIL, expect={"exit": 1, "stdout_contains": "pass the --organization-id of an organization you administer"})
 case("up --kube-context --skip-catalog", KUBE_UP + ["--skip-catalog"], env=env(LOCAL_KUBE, path=BIN_HELM_KUBECTL),
      fixtures=api_ok(status=None, deploy=None, upload=None), ignore=["stdout"])
 case("up --kube-context --organization-id without organization", KUBE_UP + ["--organization-id", "org-1"],

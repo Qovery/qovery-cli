@@ -1778,6 +1778,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn admin_mode_points_to_the_organization_flag_when_the_login_cannot_access_it() {
+        let (mut o, _) = orchestrator(
+            FakeApi {
+                credentials_err: Some(api_error(403, "403 Forbidden")),
+                ..Default::default()
+            },
+            FakeLocal::default(),
+            clock(now()),
+            RecordingProgress::default(),
+        );
+        let cfg = Config {
+            existing_kube_context: "vcluster_qls-a".into(),
+            ..test_config()
+        };
+
+        let err = o.up(Cancel::new(), cfg).unwrap_err();
+
+        assert!(err.message.contains("Pass another --organization-id"));
+        assert!(err.message.contains("`qovery admin demo up`"));
+        assert!(!err.message.contains("qovery context set"));
+    }
+
     fn points_to_the_context_organization(api: FakeApi, operation: &str) {
         let (mut o, _) = orchestrator(
             api,

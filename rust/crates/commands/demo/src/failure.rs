@@ -145,12 +145,21 @@ pub(crate) fn demo_organization_access_failure(
     if err.api_status != Some(403) {
         return demo_qovery_api_failure(operation, err);
     }
-    let message = format!(
-        "{}\nYour CLI context points to the organization {}, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: {}",
-        err.message,
-        demo_organization_label(cfg),
-        demo_organization_console_url(&cfg.organization_id)
-    );
+    let message = if cfg.existing_kube_context.is_empty() {
+        format!(
+            "{}\nYour CLI context points to the organization {}, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: {}",
+            err.message,
+            demo_organization_label(cfg),
+            demo_organization_console_url(&cfg.organization_id)
+        )
+    } else {
+        format!(
+            "{}\nYour current Qovery login cannot access the organization {}.\nPass another --organization-id, or run `qovery auth` to log in with another account, then run `qovery admin demo up` again.\nOrganization in the Console: {}",
+            err.message,
+            demo_organization_label(cfg),
+            demo_organization_console_url(&cfg.organization_id)
+        )
+    };
     demo_qovery_api_failure(operation, err.wrap(message))
 }
 
@@ -159,12 +168,21 @@ pub(crate) fn demo_credentials_creation_failure(cfg: &Config, err: DemoError) ->
     if err.api_status != Some(403) {
         return demo_qovery_api_failure(API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS, err);
     }
-    let message = format!(
-        "{}\nThe organization {} has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery demo up` once, or run `qovery context set` to pick an organization you administer.\nOrganization in the Console: {}",
-        err.message,
-        demo_organization_label(cfg),
-        demo_organization_console_url(&cfg.organization_id)
-    );
+    let message = if cfg.existing_kube_context.is_empty() {
+        format!(
+            "{}\nThe organization {} has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery demo up` once, or run `qovery context set` to pick an organization you administer.\nOrganization in the Console: {}",
+            err.message,
+            demo_organization_label(cfg),
+            demo_organization_console_url(&cfg.organization_id)
+        )
+    } else {
+        format!(
+            "{}\nThe organization {} has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery admin demo up` once, or pass the --organization-id of an organization you administer.\nOrganization in the Console: {}",
+            err.message,
+            demo_organization_label(cfg),
+            demo_organization_console_url(&cfg.organization_id)
+        )
+    };
     demo_qovery_api_failure(
         API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS,
         err.wrap(message),
