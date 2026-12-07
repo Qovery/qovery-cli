@@ -240,7 +240,7 @@ IMAGE_SRC_CONT = container("cont-i", "image-source",
                                "id": "reg-1", "name": "Docker Hub", "url": "https://docker.io", "kind": "DOCKER_HUB"}}})
 GIT_CONTAINERS = {"method": "GET", "path": "/environment/env-1/container", "status": 200,
                   "body": {"results": [CONT1, GIT_CONT, GIT_CONT_NO_BRANCH, IMAGE_SRC_CONT]}}
-GIT_DEPLOY = post("/container/cont-g/deploy", CONT_STATUS_RESP)
+GIT_DEPLOY = post("/service/cont-g/deploy", CONT_STATUS_RESP)
 case("list git containers", ["container", "list"], [GIT_CONTAINERS])
 case("list git containers --json", ["container", "list", "--json"], [GIT_CONTAINERS])
 case("deploy git container", ["container", "deploy", "-n", "git-container"], [GIT_CONTAINERS, DEPLOY])
@@ -261,22 +261,22 @@ case("deploy --commit-id and --tag", ["container", "deploy", "-n", "git-containe
 case("deploy --commit-id latest", ["container", "deploy", "-n", "git-container", "-c", " Latest "],
      [GIT_CONTAINERS, GIT_DEPLOY])
 case("deploy --commit-id api error", ["container", "deploy", "-n", "git-container", "-c", "nope"],
-     [GIT_CONTAINERS, err("POST", "/container/cont-g/deploy",
+     [GIT_CONTAINERS, err("POST", "/service/cont-g/deploy",
                           {"status": 400, "body": {"status": 400, "detail": "commit nope not found"}})])
 case("deploy --commit-id api error raw body", ["container", "deploy", "-n", "git-container", "-c", "nope"],
-     [GIT_CONTAINERS, err("POST", "/container/cont-g/deploy", ERR400)])
+     [GIT_CONTAINERS, err("POST", "/service/cont-g/deploy", ERR400)])
 case("deploy --commit-id --watch", ["container", "deploy", "-n", "git-container", "-c", "def456", "-w"],
      [GIT_CONTAINERS, GIT_DEPLOY, watch_fixture("DEPLOYED", ("cont-g",))], timeout=60)
 case("deploy git container --tag --watch", ["container", "deploy", "-n", "git-container", "-t", "v2", "-w"],
      [GIT_CONTAINERS, DEPLOY, watch_fixture("DEPLOYED", ("cont-g",))], timeout=60)
 
 # ---- redeploy ------------------------------------------------------------------------------------------------
-REDEPLOY = post("/container/cont-1/deploy", CONT_STATUS_RESP)
+REDEPLOY = post("/service/cont-1/deploy", CONT_STATUS_RESP)
 case("redeploy", ["container", "redeploy", "-n", "my-container"], [REDEPLOY])
 case("redeploy missing --container", ["container", "redeploy"])
 case("redeploy unknown container", ["container", "redeploy", "-n", "nope"])
 case("redeploy api error", ["container", "redeploy", "-n", "my-container"],
-     [err("POST", "/container/cont-1/deploy", ERR400)])
+     [err("POST", "/service/cont-1/deploy", ERR400)])
 case("redeploy --watch", ["container", "redeploy", "-n", "my-container", "-w"],
      [REDEPLOY, watch_fixture("DEPLOYED")], timeout=60)
 

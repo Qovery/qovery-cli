@@ -23,8 +23,8 @@ var containerRedeployCmd = &cobra.Command{
 		containerList := buildContainerListFromContainerNames(client, envId, containerName, containerNames)
 		watch := utils.NewServicesWatch(client, envId, containerIds(containerList), watchFlag)
 
-		_, _, err := client.ContainerActionsAPI.DeployContainer(context.Background(), containerList[0].Id).
-			ContainerDeployRequest(qovery.ContainerDeployRequest{}).Execute()
+		_, _, err := client.ServiceMainCallsAPI.DeployService(context.Background(), containerList[0].Id).
+			DeployRequest(qovery.DeployRequest{}).Execute()
 		checkError(err)
 		utils.Println(fmt.Sprintf("Request to redeploy container(s) %s has been queued..", pterm.FgBlue.Sprintf("%s%s", containerName, containerNames)))
 		watch.Wait(qovery.STATEENUM_DEPLOYED)

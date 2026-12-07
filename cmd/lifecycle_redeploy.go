@@ -22,9 +22,9 @@ var lifecycleRedeployCmd = &cobra.Command{
 
 		lifecycleList := buildLifecycleListFromLifecycleNames(client, envId, lifecycleName, lifecycleNames)
 		watch := utils.NewServicesWatch(client, envId, jobIds(lifecycleList), watchFlag)
-		_, _, err := client.JobActionsAPI.
-			DeployJob(context.Background(), utils.GetJobId(lifecycleList[0])).
-			JobDeployRequest(qovery.JobDeployRequest{}).
+		_, _, err := client.ServiceMainCallsAPI.
+			DeployService(context.Background(), utils.GetJobId(lifecycleList[0])).
+			DeployRequest(qovery.DeployRequest{}).
 			Execute()
 		checkError(err)
 		utils.Println(fmt.Sprintf("Request to redeploy lifecycle job(s) %s has been queued..", pterm.FgBlue.Sprintf("%s%s", lifecycleName, lifecycleNames)))

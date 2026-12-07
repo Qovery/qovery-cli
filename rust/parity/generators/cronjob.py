@@ -99,7 +99,7 @@ STATUS_BODY = status("cron-1", "QUEUED", "exec-cron-1")
 DEPLOY_ALL = {"method": "POST", "path": "/environment/env-1/service/deploy", "status": 202, "body": ENV_STATUS}
 STOP = {"method": "POST", "path": "/environment/env-1/service/stop", "status": 202, "body_raw": ""}
 DELETE = {"method": "POST", "path": "/environment/env-1/service/delete", "status": 204, "body_raw": ""}
-JOB_DEPLOY = {"method": "POST", "path": "/job/cron-1/deploy", "status": 202, "body": STATUS_BODY}
+JOB_DEPLOY = {"method": "POST", "path": "/service/cron-1/deploy", "status": 202, "body": STATUS_BODY}
 COMMITS = {"method": "GET", "path": "/job/cron-1/commit", "status": 200, "body": {"results": [
     {"created_at": "2024-06-01T10:00:00Z", "git_commit_id": "aaa111", "tag": "", "message": "old commit", "author_name": "me"},
     {"created_at": "2024-06-03T10:00:00Z", "git_commit_id": "bbb222", "tag": "", "message": "newest commit\nbody", "author_name": "me"},
@@ -182,7 +182,7 @@ case("deploy --watch statuses error", ["cronjob", "deploy", "-n", "my-cron", "-w
 case("redeploy", ["cronjob", "redeploy", "-n", "my-cron"], [JOB_DEPLOY])
 case("redeploy missing flag", ["cronjob", "redeploy"])
 case("redeploy unknown", ["cronjob", "redeploy", "-n", "nope"])
-case("redeploy api error", ["cronjob", "redeploy", "-n", "my-cron"], [err("POST", "/job/cron-1/deploy", 500)])
+case("redeploy api error", ["cronjob", "redeploy", "-n", "my-cron"], [err("POST", "/service/cron-1/deploy", 500)])
 case("redeploy --watch", ["cronjob", "redeploy", "-n", "my-cron", "-w"], [JOB_DEPLOY, stages_fixture(
     with_stages([status("cron-1", "DEPLOYED", "exec-old")]),
     with_stages([status("cron-1", "DEPLOYED", "exec-new")]),

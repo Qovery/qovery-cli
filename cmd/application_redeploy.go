@@ -36,7 +36,7 @@ var applicationRedeployCmd = &cobra.Command{
 			commitId = application.GitRepository.GetDeployedCommitId()
 		}
 
-		_, _, err := client.ApplicationActionsAPI.DeployApplication(context.Background(), application.Id).
+		_, _, err := client.ServiceMainCallsAPI.DeployService(context.Background(), application.Id).
 			DeployRequest(qovery.DeployRequest{GitCommitId: &commitId}).
 			Execute()
 		checkError(err)

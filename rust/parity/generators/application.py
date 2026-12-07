@@ -55,7 +55,7 @@ SVC_DEPLOY = ok("POST", "/environment/env-1/service/deploy", ENV_ST, 202)
 SVC_STOP = ok("POST", "/environment/env-1/service/stop", None, 202)
 SVC_DELETE = ok("POST", "/environment/env-1/service/delete", None, 202)
 SVC_RESTART = ok("POST", "/environment/env-1/service/restart-service", STATUS_OK, 202)
-APP_DEPLOY = ok("POST", "/application/app-1/deploy", STATUS_OK, 202)
+APP_DEPLOY = ok("POST", "/service/app-1/deploy", STATUS_OK, 202)
 
 COMMITS = {"method": "GET", "path": "/application/app-1/commit", "body": {"results": [
     {"created_at": "2024-06-01T10:00:00Z", "git_commit_id": "old111", "tag": "", "message": "old commit", "author_name": "me"},
@@ -199,13 +199,13 @@ case("redeploy commit", A + ["redeploy"] + N + ["-c", "abcdef"], [APP_DEPLOY])
 case("redeploy commit latest", A + ["redeploy"] + N + ["-c", "latest"], [APP_DEPLOY, COMMITS])
 case("redeploy no deployed commit", A + ["redeploy", "-n", "other-app"],
      [{"method": "GET", "path": "/environment/env-1/application", "body": {"results": [dict(APP2, git_repository={"provider": "GITHUB", "owner": "me", "url": "u", "name": "n"})]}},
-      ok("POST", "/application/app-2/deploy", STATUS_OK, 202)])
+      ok("POST", "/service/app-2/deploy", STATUS_OK, 202)])
 case("redeploy without git repository", A + ["redeploy"] + N, [IMAGE_APPS, APP_DEPLOY])
 case("redeploy without git repository commit", A + ["redeploy"] + N + ["-c", "abcdef"], [IMAGE_APPS], expect=refused())
 case("redeploy without git repository commit latest", A + ["redeploy"] + N + ["-c", "latest", "-w"], [IMAGE_APPS], expect=refused())
 case("redeploy missing app flag", A + ["redeploy"])
 case("redeploy not found", A + ["redeploy", "-n", "nope"])
-case("redeploy api error", A + ["redeploy"] + N, [err("POST", "/application/app-1/deploy", 500)])
+case("redeploy api error", A + ["redeploy"] + N, [err("POST", "/service/app-1/deploy", 500)])
 case("redeploy --watch", A + ["redeploy"] + N + ["-w"],
      [APP_DEPLOY, watch(stages(st("app-1", "DEPLOYED", "e0")), stages(st("app-1", "DEPLOYED", "e1")))])
 

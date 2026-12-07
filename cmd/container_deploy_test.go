@@ -84,7 +84,7 @@ func TestContainerDeployCommitIdOnGitContainerSendsGitCommitId(t *testing.T) {
 		t.Fatalf("expected one request, got %v", *requests)
 	}
 	request := (*requests)[0]
-	if request.method != http.MethodPost || request.path != "/container/container-git/deploy" {
+	if request.method != http.MethodPost || request.path != "/service/container-git/deploy" {
 		t.Fatalf("unexpected request %s %s", request.method, request.path)
 	}
 	var body map[string]interface{}

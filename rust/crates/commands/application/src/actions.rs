@@ -244,7 +244,7 @@ fn run_redeploy(ctx: &Ctx) {
 
     check_error(client.execute(
         Method::POST,
-        &format!("/application/{}/deploy", path_escape(&application.id)),
+        &format!("/service/{}/deploy", path_escape(&application.id)),
         &[],
         Some(&json!({ "git_commit_id": commit_id })),
     ));

@@ -286,7 +286,7 @@ fn run_redeploy(ctx: &Ctx) {
     let res = client
         .execute(
             Method::POST,
-            &format!("/job/{}/deploy", path_escape(&job_id)),
+            &format!("/service/{}/deploy", path_escape(&job_id)),
             &[],
             Some(&json!({})),
         )

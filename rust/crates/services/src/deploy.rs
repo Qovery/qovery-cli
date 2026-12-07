@@ -286,7 +286,7 @@ pub fn deploy_containers(
     )
 }
 
-/// Port of `utils.DeployContainersAtCommit(client, containerList, commitId)`: `POST /container/{id}/deploy`
+/// Port of `utils.DeployContainersAtCommit(client, containerList, commitId)`: `POST /service/{id}/deploy`
 /// with `git_commit_id` for each Git container, after checking all of them (a list with an image container
 /// deploys nothing).
 pub fn deploy_containers_at_commit(
@@ -300,7 +300,7 @@ pub fn deploy_containers_at_commit(
     for c in container_list {
         post_decoded_with_detail::<Status>(
             client,
-            &format!("/container/{}/deploy", path_escape(&c.id)),
+            &format!("/service/{}/deploy", path_escape(&c.id)),
             Some(&serde_json::json!({ "git_commit_id": commit_id })),
         )
         .map_err(|e| {

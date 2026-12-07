@@ -94,7 +94,7 @@ CLUSTERS = {"results": [dict(default_body("/organization/org-1/cluster")["result
 DEPLOY_OK = {"method": "POST", "path": "/environment/env-1/service/deploy", "status": 202, "body": ENV_STATUS}
 STOP_OK = {"method": "POST", "path": "/environment/env-1/service/stop", "status": 202, "body": ENV_STATUS}
 DELETE_OK = {"method": "POST", "path": "/environment/env-1/service/delete", "status": 202, "body": ENV_STATUS}
-REDEPLOY_OK = {"method": "POST", "path": "/job/life-1/deploy", "status": 202, "body": svc_status("life-1", "DEPLOYING", "exec-new")}
+REDEPLOY_OK = {"method": "POST", "path": "/service/life-1/deploy", "status": 202, "body": svc_status("life-1", "DEPLOYING", "exec-new")}
 
 COMMITS = {"results": [
     {"created_at": "2024-06-01T10:00:00Z", "git_commit_id": "old111", "tag": "", "message": "old commit", "author_name": "me"},
@@ -184,7 +184,7 @@ case("deploy --watch statuses error", ["lifecycle", "deploy", "-n", "my-lifecycl
 case("redeploy", ["lifecycle", "redeploy", "-n", "my-lifecycle"], [REDEPLOY_OK])
 case("redeploy missing lifecycle flag", ["lifecycle", "redeploy"])
 case("redeploy not found", ["lifecycle", "redeploy", "-n", "nope"])
-case("redeploy api error", ["lifecycle", "redeploy", "-n", "my-lifecycle"], [r("POST", "/job/life-1/deploy", ERR500)])
+case("redeploy api error", ["lifecycle", "redeploy", "-n", "my-lifecycle"], [r("POST", "/service/life-1/deploy", ERR500)])
 case("redeploy --watch", ["lifecycle", "redeploy", "-n", "my-lifecycle", "--watch"],
      [REDEPLOY_OK, watch_fixture([[("life-1", "DEPLOYED", "exec-old")], [("life-1", "DEPLOYED", "exec-new")]])], timeout=60)
 
