@@ -43,7 +43,7 @@ func DeployClustersByBatch(listService AdminClusterListService, deployService Ad
 	}
 
 	if len(deployResult.ProcessedClusters) > 0 {
-		utils.Println(fmt.Sprintf("%d clusters deployed:", len(clusters)))
+		utils.Println(fmt.Sprintf("%d clusters deployed:", len(deployResult.ProcessedClusters)))
 		err := PrintClustersTable(deployResult.ProcessedClusters)
 		if err != nil {
 			return err

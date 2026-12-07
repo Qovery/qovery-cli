@@ -21,6 +21,10 @@ func TestIsRunningVersionOrNewer(t *testing.T) {
 		{"", "1.36", false},
 		{"unknown", "1.36", false},
 		{"1.36", "latest", false},
+		{"-1.36", "1.36", false},
+		{"1.36", "-1.36", false},
+		{"+1.36", "1.36", false},
+		{"1.+36", "1.36", false},
 	}
 	for _, c := range cases {
 		t.Run(c.current+"_vs_"+c.target, func(t *testing.T) {

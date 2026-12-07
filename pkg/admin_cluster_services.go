@@ -515,11 +515,10 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 		clusters, alreadyOnVersion = splitClustersAlreadyOnVersion(clusters, targetVersion)
 		for _, cluster := range alreadyOnVersion {
 			utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Already running on version %s, skipping upgrade to %s", cluster.OrganizationName, cluster.ClusterName, cluster.ClusterK8sVersion, targetVersion))
-			processedClusters = append(processedClusters, cluster)
 		}
 		if len(clusters) == 0 {
 			utils.Println("No more deployment to process")
-			return &ClusterBatchDeployResult{ProcessedClusters: processedClusters}, nil
+			return &ClusterBatchDeployResult{}, nil
 		}
 	}
 	// store the current status for each cluster deployed, to be able to execute next parallel runs
@@ -730,10 +729,26 @@ func parseMajorMinor(version string) (int, int, bool) {
 	if len(parts) < 2 {
 		return 0, 0, false
 	}
+	if !isUnsignedNumber(parts[0]) || !isUnsignedNumber(parts[1]) {
+		return 0, 0, false
+	}
 	major, errMajor := strconv.Atoi(parts[0])
 	minor, errMinor := strconv.Atoi(parts[1])
 	if errMajor != nil || errMinor != nil {
 		return 0, 0, false
 	}
 	return major, minor, true
+}
+
+// isUnsignedNumber rejects the sign strconv.Atoi accepts: "-1.36" must not parse
+func isUnsignedNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }

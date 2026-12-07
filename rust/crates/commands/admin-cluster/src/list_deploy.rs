@@ -430,11 +430,10 @@ impl DeployService {
                         cluster.cluster_k8s_version,
                         target_version
                     ));
-                    processed.push(cluster);
                 }
                 if to_upgrade.is_empty() {
                     println("No more deployment to process");
-                    return Ok((processed, Vec::new()));
+                    return Ok((Vec::new(), Vec::new()));
                 }
                 to_upgrade
             }
@@ -565,9 +564,17 @@ fn is_running_version_or_newer(current_version: &str, target_version: &str) -> b
 fn parse_major_minor(version: &str) -> Option<(i64, i64)> {
     let trimmed = version.trim();
     let mut parts = trimmed.strip_prefix('v').unwrap_or(trimmed).splitn(3, '.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
+    let major = parse_unsigned_number(parts.next()?)?;
+    let minor = parse_unsigned_number(parts.next()?)?;
     Some((major, minor))
+}
+
+/// Rejects the sign `str::parse` accepts: "-1.36" must not parse
+fn parse_unsigned_number(s: &str) -> Option<i64> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
 }
 
 pub use qovery_services::is_terminal_cluster_state;
@@ -775,7 +782,7 @@ fn deploy_clusters_by_batch(
         print_clusters_table(&pending);
     }
     if !processed.is_empty() {
-        println(format!("{} clusters deployed:", clusters.len()));
+        println(format!("{} clusters deployed:", processed.len()));
         print_clusters_table(&processed);
     }
     Ok(())
@@ -836,6 +843,10 @@ mod tests {
             ("", "1.36", false),
             ("unknown", "1.36", false),
             ("1.36", "latest", false),
+            ("-1.36", "1.36", false),
+            ("1.36", "-1.36", false),
+            ("+1.36", "1.36", false),
+            ("1.+36", "1.36", false),
         ] {
             assert_eq!(
                 is_running_version_or_newer(current, target),
