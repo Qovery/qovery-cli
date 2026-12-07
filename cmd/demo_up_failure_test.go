@@ -300,34 +300,46 @@ func (r *missingCommandsDemoRunner) LookPath(name string) error {
 }
 
 func TestDemoUpPointsToTheContextOrganizationWhenTheLoginCannotAccessIt(t *testing.T) {
-	progress := &recordingDemoProgress{}
-	orchestrator := demoOrchestrator{
-		api:      &fakeDemoAPI{credentialsErr: &demoAPIError{statusCode: http.StatusForbidden, err: errors.New("403 Forbidden")}},
-		local:    &fakeDemoLocal{},
-		clock:    &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
-		out:      &bytes.Buffer{},
-		progress: progress,
+	forbidden := &demoAPIError{statusCode: http.StatusForbidden, err: errors.New("403 Forbidden")}
+	for _, tc := range []struct {
+		name      string
+		api       *fakeDemoAPI
+		operation string
+	}{
+		{"credentials list", &fakeDemoAPI{credentialsErr: forbidden}, demoAPIOperationListOnPremiseCredentials},
+		{"cluster lookup", &fakeDemoAPI{findErr: forbidden}, demoAPIOperationFindCluster},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			progress := &recordingDemoProgress{}
+			orchestrator := demoOrchestrator{
+				api:      tc.api,
+				local:    &fakeDemoLocal{},
+				clock:    &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
+				out:      &bytes.Buffer{},
+				progress: progress,
+			}
+			cfg := testDemoConfig()
+			cfg.OrganizationID = "3332b066-92fa-4c88-9d94-b398439c9ac1"
+			cfg.OrganizationName = "Acme"
+
+			err := orchestrator.Up(context.Background(), cfg)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `organization "Acme" (3332b066-92fa-4c88-9d94-b398439c9ac1)`)
+			assert.Contains(t, err.Error(), "https://console.qovery.com/organization/3332b066-92fa-4c88-9d94-b398439c9ac1")
+			assert.Contains(t, err.Error(), "`qovery context set`")
+			last := progress.phases[len(progress.phases)-1].demoPhaseExecution
+			last.Duration = 0
+			assert.Equal(t, demoPhaseExecution{
+				Phase:            demoPhaseCredentialsAndCluster,
+				Result:           demoPhaseResultFailed,
+				ErrorCode:        demoErrorQoveryAPI,
+				SafeErrorMessage: "A Qovery API request failed.",
+				APIOperation:     tc.operation,
+				HTTPStatus:       http.StatusForbidden,
+			}, last)
+		})
 	}
-	cfg := testDemoConfig()
-	cfg.OrganizationID = "3332b066-92fa-4c88-9d94-b398439c9ac1"
-	cfg.OrganizationName = "Acme"
-
-	err := orchestrator.Up(context.Background(), cfg)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `organization "Acme" (3332b066-92fa-4c88-9d94-b398439c9ac1)`)
-	assert.Contains(t, err.Error(), "https://console.qovery.com/organization/3332b066-92fa-4c88-9d94-b398439c9ac1")
-	assert.Contains(t, err.Error(), "`qovery context set`")
-	last := progress.phases[len(progress.phases)-1].demoPhaseExecution
-	last.Duration = 0
-	assert.Equal(t, demoPhaseExecution{
-		Phase:            demoPhaseCredentialsAndCluster,
-		Result:           demoPhaseResultFailed,
-		ErrorCode:        demoErrorQoveryAPI,
-		SafeErrorMessage: "A Qovery API request failed.",
-		APIOperation:     demoAPIOperationListOnPremiseCredentials,
-		HTTPStatus:       http.StatusForbidden,
-	}, last)
 }
 
 func TestDemoUpReportsTheFailedAPICallWithoutTheContextHintOnOtherErrors(t *testing.T) {

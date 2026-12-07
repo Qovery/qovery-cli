@@ -1573,10 +1573,27 @@ mod tests {
 
     #[test]
     fn points_to_the_context_organization_when_the_login_cannot_access_it() {
-        let api = FakeApi {
-            credentials_err: Some(api_error(403, "403 Forbidden")),
-            ..Default::default()
-        };
+        for (api, operation) in [
+            (
+                FakeApi {
+                    credentials_err: Some(api_error(403, "403 Forbidden")),
+                    ..Default::default()
+                },
+                API_OPERATION_LIST_ON_PREMISE_CREDENTIALS,
+            ),
+            (
+                FakeApi {
+                    find_err: Some(api_error(403, "403 Forbidden")),
+                    ..Default::default()
+                },
+                API_OPERATION_FIND_CLUSTER,
+            ),
+        ] {
+            points_to_the_context_organization(api, operation);
+        }
+    }
+
+    fn points_to_the_context_organization(api: FakeApi, operation: &str) {
         let (mut o, _) = orchestrator(
             api,
             FakeLocal::default(),
@@ -1606,7 +1623,7 @@ mod tests {
                 duration: Duration::ZERO,
                 error_code: ERROR_QOVERY_API.into(),
                 safe_error_message: "A Qovery API request failed.".into(),
-                api_operation: API_OPERATION_LIST_ON_PREMISE_CREDENTIALS.into(),
+                api_operation: operation.into(),
                 http_status: 403,
             },
             last
