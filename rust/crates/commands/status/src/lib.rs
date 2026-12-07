@@ -31,14 +31,12 @@ fn run_status(ctx: &Ctx) {
     let service = or_exit0(context::current_service(true));
     let client = client::client_for(token_type, &token);
 
-    let (path, header) = match ServiceType::parse(&service.service_type) {
-        Some(ServiceType::Application) => {
-            (format!("/application/{}/status", service.id), "Application")
-        }
-        Some(ServiceType::Container) => (format!("/container/{}/status", service.id), "Container"),
+    let header = match ServiceType::parse(&service.service_type) {
+        Some(ServiceType::Application) => "Application",
+        Some(ServiceType::Container) => "Container",
         _ => return,
     };
-    let status: Value = or_exit0(client.get(&path));
+    let status: Value = or_exit0(client.get(&format!("/service/{}/status", service.id)));
     let state = status["state"].as_str().unwrap_or_default().to_string();
     Table::new(vec![
         vec![header.to_string(), "Status".to_string()],

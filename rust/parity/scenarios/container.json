@@ -2604,7 +2604,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -2821,7 +2821,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -3038,7 +3038,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -3255,7 +3255,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -3474,7 +3474,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -3691,7 +3691,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -3908,7 +3908,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 400,
      "body": {
       "status": 400,
@@ -4115,7 +4115,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 400,
      "body": {
       "status": 400,
@@ -4323,7 +4323,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-g/deploy",
+     "path": "/service/cont-g/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -4768,7 +4768,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/container/cont-1/deploy",
+     "path": "/service/cont-1/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",
@@ -4814,7 +4814,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/container/cont-1/deploy",
+     "path": "/service/cont-1/deploy",
      "status": 400,
      "body": {
       "status": 400,
@@ -4835,7 +4835,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/container/cont-1/deploy",
+     "path": "/service/cont-1/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",

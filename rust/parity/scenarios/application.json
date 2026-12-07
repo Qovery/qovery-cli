@@ -2438,7 +2438,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 202,
      "body": {
       "id": "x",
@@ -2469,7 +2469,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 202,
      "body": {
       "id": "x",
@@ -2500,7 +2500,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 202,
      "body": {
       "id": "x",
@@ -2595,7 +2595,7 @@
     },
     {
      "method": "POST",
-     "path": "/application/app-2/deploy",
+     "path": "/service/app-2/deploy",
      "status": 202,
      "body": {
       "id": "x",
@@ -2700,7 +2700,7 @@
     },
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 202,
      "body": {
       "id": "x",
@@ -2938,7 +2938,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 500,
      "body": {
       "message": "boom"
@@ -2958,7 +2958,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/application/app-1/deploy",
+     "path": "/service/app-1/deploy",
      "status": 202,
      "body": {
       "id": "x",

@@ -28,39 +28,30 @@ var statusCmd = &cobra.Command{
 
 		client := utils.GetQoveryClient(tokenType, token)
 
+		var label string
 		switch service.Type {
 		case utils.ApplicationType:
-			status, res, err := client.ApplicationMainCallsAPI.GetApplicationStatus(context.Background(), string(service.ID)).Execute()
-			if err != nil {
-				utils.PrintlnError(err)
-				os.Exit(0)
-			}
-			if res.StatusCode >= 400 {
-				utils.PrintlnError(errors.New("Received " + res.Status + " response while listing organizations. "))
-			}
-
-			err = pterm.DefaultTable.WithData(pterm.TableData{{"Application", "Status"}, {string(service.Name), string(status.State)}}).Render()
-			if err != nil {
-				utils.PrintlnError(err)
-				os.Exit(0)
-			}
+			label = "Application"
 		case utils.ContainerType:
-			status, res, err := client.ContainerMainCallsAPI.GetContainerStatus(context.Background(), string(service.ID)).Execute()
-			if err != nil {
-				utils.PrintlnError(err)
-				os.Exit(0)
-			}
-			if res.StatusCode >= 400 {
-				utils.PrintlnError(errors.New("Received " + res.Status + " response while listing organizations. "))
-			}
-
-			err = pterm.DefaultTable.WithData(pterm.TableData{{"Container", "Status"}, {string(service.Name), string(status.State)}}).Render()
-			if err != nil {
-				utils.PrintlnError(err)
-				os.Exit(0)
-			}
+			label = "Container"
+		default:
+			return
 		}
 
+		status, res, err := client.ServiceMainCallsAPI.GetServiceStatus(context.Background(), string(service.ID)).Execute()
+		if err != nil {
+			utils.PrintlnError(err)
+			os.Exit(0)
+		}
+		if res.StatusCode >= 400 {
+			utils.PrintlnError(errors.New("Received " + res.Status + " response while listing organizations. "))
+		}
+
+		err = pterm.DefaultTable.WithData(pterm.TableData{{label, "Status"}, {string(service.Name), string(status.State)}}).Render()
+		if err != nil {
+			utils.PrintlnError(err)
+			os.Exit(0)
+		}
 	},
 }
 

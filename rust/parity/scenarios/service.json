@@ -3935,7 +3935,7 @@
     },
     {
      "method": "POST",
-     "path": "/container/cont-1/deploy",
+     "path": "/service/cont-1/deploy",
      "status": 202,
      "body": {
       "id": "cont-1",

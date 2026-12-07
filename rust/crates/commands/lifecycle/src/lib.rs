@@ -233,11 +233,11 @@ fn run_redeploy(ctx: &Ctx) {
         ctx.bool("watch"),
     );
     let job_id = qovery_services::get_job_id(&lifecycle_list[0]);
-    // JobDeployRequest{}: every field is optional and unset
+    // DeployRequest{}: every field is optional and unset
     check_error(
         client
             .post::<Value, _>(
-                &format!("/job/{}/deploy", path_escape(&job_id)),
+                &format!("/service/{}/deploy", path_escape(&job_id)),
                 &Value::Object(Map::new()),
             )
             .map_err(|e| e.to_string()),

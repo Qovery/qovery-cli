@@ -210,7 +210,7 @@ c("switch-source application to image deploy", S + ["--application", "my-app", "
 c("switch-source application to git deploy", S + ["--application", "my-app", "--deploy", "--git-repository", "https://github.com/acme/web"],
   fixtures=[IMAGE_APPS, PUT_APP, DEPLOY_OK] + COMMITS)
 c("switch-source container to git deploy", S + ["--container", "my-container", "--deploy", "--git-repository", "https://github.com/acme/api"],
-  fixtures=[PUT_GIT_CONTAINER, route("POST", "/container/cont-1/deploy", dict(st("QUEUED", "exec-new"), id="cont-1"), 202)] + COMMITS)
+  fixtures=[PUT_GIT_CONTAINER, route("POST", "/service/cont-1/deploy", dict(st("QUEUED", "exec-new"), id="cont-1"), 202)] + COMMITS)
 c("switch-source container to image deploy", S + ["--container", "my-container", "--deploy"] + IMAGE, fixtures=[REGISTRIES, PUT_CONTAINER, DEPLOY_OK])
 c("switch-source lifecycle to git deploy", S + ["--lifecycle", "my-lifecycle", "--deploy", "--git-repository", "https://github.com/acme/jobs"],
   fixtures=[PUT_LIFECYCLE, DEPLOY_OK] + COMMITS)

@@ -198,7 +198,7 @@ fn run_redeploy(ctx: &Ctx) {
     let watch = new_services_watch(&client, &env_id, container_ids(&list), ctx.bool("watch"));
     check_error(client.execute(
         Method::POST,
-        &format!("/container/{}/deploy", list[0].id),
+        &format!("/service/{}/deploy", list[0].id),
         &[],
         Some(&json!({})),
     ));

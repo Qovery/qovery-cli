@@ -1240,7 +1240,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/job/life-1/deploy",
+     "path": "/service/life-1/deploy",
      "status": 202,
      "body": {
       "id": "life-1",
@@ -1286,7 +1286,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/job/life-1/deploy",
+     "path": "/service/life-1/deploy",
      "status": 500,
      "body": {
       "message": "boom"
@@ -1306,7 +1306,7 @@
    "fixtures": [
     {
      "method": "POST",
-     "path": "/job/life-1/deploy",
+     "path": "/service/life-1/deploy",
      "status": 202,
      "body": {
       "id": "life-1",

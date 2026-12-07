@@ -1622,8 +1622,8 @@ func DeployContainersAtCommit(client *qovery.APIClient, containerList []*qovery.
 	}
 
 	for _, container := range containerList {
-		req := qovery.ContainerDeployRequest{GitCommitId: *qovery.NewNullableString(&commitId)}
-		_, _, err := client.ContainerActionsAPI.DeployContainer(context.Background(), container.Id).ContainerDeployRequest(req).Execute()
+		req := qovery.DeployRequest{GitCommitId: &commitId}
+		_, _, err := client.ServiceMainCallsAPI.DeployService(context.Background(), container.Id).DeployRequest(req).Execute()
 		if err != nil {
 			return fmt.Errorf("cannot deploy container %s at commit %s: %w", container.Name, commitId, WithAPIErrorDetail(err))
 		}
