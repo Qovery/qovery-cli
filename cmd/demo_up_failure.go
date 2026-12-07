@@ -14,6 +14,7 @@ const (
 	demoErrorAuthentication           = "AUTHENTICATION_FAILED"
 	demoErrorOrganization             = "ORGANIZATION_NOT_RESOLVED"
 	demoErrorInvalidClusterName       = "INVALID_CLUSTER_NAME"
+	demoErrorInvalidKubeTarget        = "INVALID_KUBE_TARGET"
 	demoErrorMissingDependency        = "MISSING_DEPENDENCY"
 	demoErrorDockerNotRunning         = "DOCKER_NOT_RUNNING"
 	demoErrorQoveryAPI                = "QOVERY_API_ERROR"
@@ -88,6 +89,12 @@ func demoOrganizationAccessFailure(cfg demoConfig, operation string, err error) 
 	if demoHTTPStatus(err) != http.StatusForbidden {
 		return demoQoveryAPIFailure(operation, err)
 	}
+	if cfg.ExistingKubeContext != "" {
+		return demoQoveryAPIFailure(operation, fmt.Errorf(
+			"%w\nYour current Qovery login cannot access the organization %s.\nPass another --organization-id, or run `qovery auth` to log in with another account, then run `qovery admin demo up` again.\nOrganization in the Console: %s",
+			err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
+		))
+	}
 	return demoQoveryAPIFailure(operation, fmt.Errorf(
 		"%w\nYour CLI context points to the organization %s, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: %s",
 		err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
@@ -97,6 +104,12 @@ func demoOrganizationAccessFailure(cfg demoConfig, operation string, err error) 
 func demoCredentialsCreationFailure(cfg demoConfig, err error) error {
 	if demoHTTPStatus(err) != http.StatusForbidden {
 		return demoQoveryAPIFailure(demoAPIOperationCreateOnPremiseCredentials, err)
+	}
+	if cfg.ExistingKubeContext != "" {
+		return demoQoveryAPIFailure(demoAPIOperationCreateOnPremiseCredentials, fmt.Errorf(
+			"%w\nThe organization %s has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery admin demo up` once, or pass the --organization-id of an organization you administer.\nOrganization in the Console: %s",
+			err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
+		))
 	}
 	return demoQoveryAPIFailure(demoAPIOperationCreateOnPremiseCredentials, fmt.Errorf(
 		"%w\nThe organization %s has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery demo up` once, or run `qovery context set` to pick an organization you administer.\nOrganization in the Console: %s",
