@@ -202,6 +202,8 @@ func TestCommandExecutionPropertiesContainOnlySafeStructuredValues(t *testing.T)
 		DurationMillis:   1234,
 		ErrorCode:        "UNKNOWN_FAILURE",
 		SafeErrorMessage: "The demo installation failed.",
+		APIOperation:     "find_cluster",
+		HTTPStatus:       403,
 	}
 
 	properties := commandExecutionPostHogProperties(execution)
@@ -216,6 +218,8 @@ func TestCommandExecutionPropertiesContainOnlySafeStructuredValues(t *testing.T)
 	assert.Equal(t, int64(1234), properties["duration_ms"])
 	assert.Equal(t, "UNKNOWN_FAILURE", properties["error_code"])
 	assert.Equal(t, "The demo installation failed.", properties["safe_error_message"])
+	assert.Equal(t, "find_cluster", properties["api_operation"])
+	assert.Equal(t, 403, properties["http_status"])
 	assert.NotContains(t, properties, "stdout")
 	assert.NotContains(t, properties, "stderr")
 }

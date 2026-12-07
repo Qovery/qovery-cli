@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -30,10 +31,24 @@ const (
 	demoErrorWorkloadVerification     = "WORKLOAD_VERIFICATION_FAILED"
 )
 
+const (
+	demoAPIOperationListOnPremiseCredentials   = "list_on_premise_credentials"
+	demoAPIOperationCreateOnPremiseCredentials = "create_on_premise_credentials"
+	demoAPIOperationFindCluster                = "find_cluster"
+	demoAPIOperationCreateCluster              = "create_cluster"
+	demoAPIOperationConfigureOperator          = "configure_operator"
+	demoAPIOperationOperatorBootstrap          = "operator_bootstrap"
+	demoAPIOperationAttachOperator             = "attach_operator"
+	demoAPIOperationOperatorStatus             = "operator_status"
+	demoAPIOperationClusterStatus              = "cluster_status"
+	demoAPIOperationDeployCluster              = "deploy_cluster"
+)
+
 type demoFailure struct {
-	code        string
-	safeMessage string
-	err         error
+	code         string
+	safeMessage  string
+	err          error
+	apiOperation string
 }
 
 func (f *demoFailure) Error() string { return f.err.Error() }
@@ -44,8 +59,60 @@ func newDemoFailure(code string, safeMessage string, err error) error {
 	return &demoFailure{code: code, safeMessage: safeMessage, err: err}
 }
 
-func demoQoveryAPIFailure(err error) error {
-	return newDemoFailure(demoErrorQoveryAPI, "A Qovery API request failed.", err)
+type demoAPIError struct {
+	statusCode int
+	err        error
+}
+
+func (e *demoAPIError) Error() string { return e.err.Error() }
+
+func (e *demoAPIError) Unwrap() error { return e.err }
+
+func demoHTTPStatus(err error) int {
+	var apiErr *demoAPIError
+	if errors.As(err, &apiErr) {
+		return apiErr.statusCode
+	}
+	return 0
+}
+
+func demoRedactedAPIError(err error, message string) error {
+	return &demoAPIError{statusCode: demoHTTPStatus(err), err: errors.New(message)}
+}
+
+func demoQoveryAPIFailure(operation string, err error) error {
+	return &demoFailure{code: demoErrorQoveryAPI, safeMessage: "A Qovery API request failed.", err: err, apiOperation: operation}
+}
+
+func demoOrganizationAccessFailure(cfg demoConfig, operation string, err error) error {
+	if demoHTTPStatus(err) != http.StatusForbidden {
+		return demoQoveryAPIFailure(operation, err)
+	}
+	return demoQoveryAPIFailure(operation, fmt.Errorf(
+		"%w\nYour CLI context points to the organization %s, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: %s",
+		err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
+	))
+}
+
+func demoCredentialsCreationFailure(cfg demoConfig, err error) error {
+	if demoHTTPStatus(err) != http.StatusForbidden {
+		return demoQoveryAPIFailure(demoAPIOperationCreateOnPremiseCredentials, err)
+	}
+	return demoQoveryAPIFailure(demoAPIOperationCreateOnPremiseCredentials, fmt.Errorf(
+		"%w\nThe organization %s has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery demo up` once, or run `qovery context set` to pick an organization you administer.\nOrganization in the Console: %s",
+		err, demoOrganizationLabel(cfg), demoOrganizationConsoleURL(cfg.OrganizationID),
+	))
+}
+
+func demoOrganizationLabel(cfg demoConfig) string {
+	if cfg.OrganizationName == "" {
+		return cfg.OrganizationID
+	}
+	return fmt.Sprintf("%q (%s)", cfg.OrganizationName, cfg.OrganizationID)
+}
+
+func demoOrganizationConsoleURL(organizationID string) string {
+	return fmt.Sprintf("https://console.qovery.com/organization/%s", organizationID)
 }
 
 func demoFailureDetails(err error) (string, string) {
@@ -54,6 +121,14 @@ func demoFailureDetails(err error) (string, string) {
 		return failure.code, failure.safeMessage
 	}
 	return demoUnknownErrorCode, demoSafeErrorMessage
+}
+
+func demoFailureAPIDetails(err error) (string, int) {
+	var failure *demoFailure
+	if errors.As(err, &failure) && failure.apiOperation != "" {
+		return failure.apiOperation, demoHTTPStatus(err)
+	}
+	return "", 0
 }
 
 func demoDockerDiskPressureError(nodeName string, waited time.Duration) error {

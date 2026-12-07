@@ -22,6 +22,8 @@ pub struct CommandExecutionProperties {
     pub duration_millis: i64,
     pub error_code: String,
     pub safe_error_message: String,
+    pub api_operation: String,
+    pub http_status: u16,
 }
 
 /// Identity of the command an event is about.
@@ -80,6 +82,15 @@ pub fn capture_command_execution(
     event: &str,
     e: &CommandExecutionProperties,
 ) {
+    capture_with_event_and_properties(
+        &CommandInfo::from_ctx(ctx),
+        event,
+        command_execution_properties(e),
+    );
+}
+
+/// `commandExecutionPostHogProperties(execution)`.
+fn command_execution_properties(e: &CommandExecutionProperties) -> Map<String, Value> {
     let mut p = Map::new();
     p.insert("attempt_id".into(), json!(e.attempt_id));
     p.insert("workflow_type".into(), json!(e.workflow_type));
@@ -105,7 +116,13 @@ pub fn capture_command_execution(
     if !e.safe_error_message.is_empty() {
         p.insert("safe_error_message".into(), json!(e.safe_error_message));
     }
-    capture_with_event_and_properties(&CommandInfo::from_ctx(ctx), event, p);
+    if !e.api_operation.is_empty() {
+        p.insert("api_operation".into(), json!(e.api_operation));
+    }
+    if e.http_status != 0 {
+        p.insert("http_status".into(), json!(e.http_status));
+    }
+    p
 }
 
 use crate::gosys::{go_arch, go_os};
@@ -169,4 +186,54 @@ pub fn capture_with_event_and_properties(
         return;
     };
     let _ = client.post(format!("{ENDPOINT}/batch/")).json(&body).send();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_execution_properties_contain_only_safe_structured_values() {
+        let execution = CommandExecutionProperties {
+            attempt_id: "0198dc0e-b7ab-7b91-8c42-2169f9302572".into(),
+            workflow_type: "demo_installation".into(),
+            implementation: "engine_v2".into(),
+            cluster_id: "cluster-id".into(),
+            phase: "operator_bootstrap".into(),
+            result: "failed".into(),
+            duration_millis: 1234,
+            error_code: "UNKNOWN_FAILURE".into(),
+            safe_error_message: "The demo installation failed.".into(),
+            api_operation: "find_cluster".into(),
+            http_status: 403,
+        };
+
+        let properties = command_execution_properties(&execution);
+
+        assert_eq!(
+            json!({
+                "attempt_id": "0198dc0e-b7ab-7b91-8c42-2169f9302572",
+                "$session_id": "0198dc0e-b7ab-7b91-8c42-2169f9302572",
+                "workflow_type": "demo_installation",
+                "implementation": "engine_v2",
+                "cluster_id": "cluster-id",
+                "phase": "operator_bootstrap",
+                "result": "failed",
+                "duration_ms": 1234,
+                "error_code": "UNKNOWN_FAILURE",
+                "safe_error_message": "The demo installation failed.",
+                "api_operation": "find_cluster",
+                "http_status": 403,
+            }),
+            Value::Object(properties)
+        );
+    }
+
+    #[test]
+    fn command_execution_properties_omit_an_unset_api_operation_and_http_status() {
+        let properties = command_execution_properties(&CommandExecutionProperties::default());
+
+        assert!(!properties.contains_key("api_operation"));
+        assert!(!properties.contains_key("http_status"));
+    }
 }

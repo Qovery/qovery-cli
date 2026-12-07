@@ -200,6 +200,17 @@ case("up debug log upload forbidden", NEW, env=env(path="/nonexistent"),
      fixtures=[{"method": "POST", "path": "/admin/demoDebugLog", "status": 403, "body_raw": "forbidden"}], ignore=UP_FAIL)
 case("up credentials API error", NEW, env=env(LOCAL_NEW),
      fixtures=api_ok(creds={"method": "GET", "path": "/organization/org-1/onPremise/credentials", "status": 500, "body": {}}), ignore=UP_FAIL)
+# 403: the CLI context points to an organization the login cannot access (hint with the Console URL; 401 above gets none)
+CONSOLE_HINT = "Organization in the Console: https://console.qovery.com/organization/org-1"
+case("up credentials forbidden points to the context organization", NEW, env=env(LOCAL_NEW),
+     fixtures=api_ok(creds={"method": "GET", "path": "/organization/org-1/onPremise/credentials", "status": 403, "body": {}}),
+     ignore=UP_FAIL, expect={"exit": 1, "stdout_contains": CONSOLE_HINT})
+case("up credentials creation forbidden explains the missing permission", NEW, env=env(LOCAL_NEW),
+     fixtures=api_ok(creds=CREDS_EMPTY, creds_create={"method": "POST", "path": "/organization/org-1/onPremise/credentials", "status": 403, "body": {}}),
+     ignore=UP_FAIL, expect={"exit": 1, "stdout_contains": "it needs the permission to manage infrastructure"})
+case("up cluster lookup forbidden points to the context organization", NEW, env=env(LOCAL_NEW),
+     fixtures=api_ok(clusters={"method": "GET", "path": "/organization/org-1/cluster", "status": 403, "body": {}}),
+     ignore=UP_FAIL, expect={"exit": 1, "stdout_contains": CONSOLE_HINT})
 case("up invalid credentials", NEW, env=env(LOCAL_NEW),
      fixtures=api_ok(creds={"method": "GET", "path": "/organization/org-1/onPremise/credentials", "status": 200,
                             "body": {"results": [{"id": "cred-1", "name": "aws", "object_type": "AWS", "access_key_id": "x"}]}}), ignore=UP_FAIL)

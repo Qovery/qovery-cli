@@ -1,6 +1,7 @@
 //! Port of `cmd/demo_up_failure.go`: classified demo failures, plus the Go `error` chain semantics the demo
 //! commands rely on (`errors.Is` / `errors.As` on wrapped errors).
 
+use crate::orchestrator::Config;
 use qovery_log::gofmt::quote;
 
 pub(crate) const DEMO_UNKNOWN_ERROR_CODE: &str = "UNKNOWN_FAILURE";
@@ -26,9 +27,23 @@ pub(crate) const ERROR_CLUSTER_DEPLOYMENT: &str = "CLUSTER_DEPLOYMENT_FAILED";
 pub(crate) const ERROR_CLUSTER_DEPLOYMENT_TIMEOUT: &str = "CLUSTER_DEPLOYMENT_TIMEOUT";
 pub(crate) const ERROR_WORKLOAD_VERIFICATION: &str = "WORKLOAD_VERIFICATION_FAILED";
 
+pub(crate) const API_OPERATION_LIST_ON_PREMISE_CREDENTIALS: &str = "list_on_premise_credentials";
+pub(crate) const API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS: &str =
+    "create_on_premise_credentials";
+pub(crate) const API_OPERATION_FIND_CLUSTER: &str = "find_cluster";
+pub(crate) const API_OPERATION_CREATE_CLUSTER: &str = "create_cluster";
+pub(crate) const API_OPERATION_CONFIGURE_OPERATOR: &str = "configure_operator";
+pub(crate) const API_OPERATION_OPERATOR_BOOTSTRAP: &str = "operator_bootstrap";
+pub(crate) const API_OPERATION_ATTACH_OPERATOR: &str = "attach_operator";
+pub(crate) const API_OPERATION_OPERATOR_STATUS: &str = "operator_status";
+pub(crate) const API_OPERATION_CLUSTER_STATUS: &str = "cluster_status";
+pub(crate) const API_OPERATION_DEPLOY_CLUSTER: &str = "deploy_cluster";
+
 /// `errNotADemoCluster`.
 pub(crate) const ERR_NOT_A_DEMO_CLUSTER: &str =
     "is not a demo cluster; qovery demo only manages demo clusters";
+/// `errDemoCredentialsCreation`.
+pub(crate) const ERR_DEMO_CREDENTIALS_CREATION: &str = "cannot create On-Premise credentials";
 /// `errDemoInterrupted`.
 pub(crate) const ERR_DEMO_INTERRUPTED: &str = "demo installation interrupted";
 /// `context.Canceled`.
@@ -41,13 +56,17 @@ pub(crate) struct DemoError {
     pub message: String,
     /// The outermost `*demoFailure` of the chain: (code, safe message).
     pub failure: Option<(String, String)>,
+    /// `apiOperation` of that `*demoFailure`.
+    pub api_operation: &'static str,
     /// `errors.Is(err, errNotADemoCluster)`
     pub not_a_demo: bool,
+    /// `errors.Is(err, errDemoCredentialsCreation)`
+    pub credentials_creation: bool,
     /// `errors.Is(err, errDemoInterrupted)`
     pub interrupted: bool,
     /// `errors.Is(err, context.Canceled)`
     pub canceled: bool,
-    /// HTTP status of the API response that caused the error, if any.
+    /// `demoHTTPStatus(err)`: HTTP status of the API response that caused the error, if any.
     pub api_status: Option<u16>,
     /// Body of that API response (`GenericOpenAPIError.Body()`).
     pub api_body: String,
@@ -97,12 +116,75 @@ pub(crate) fn new_demo_failure(
     mut err: DemoError,
 ) -> DemoError {
     err.failure = Some((code.to_string(), safe_message.into()));
+    err.api_operation = "";
     err
 }
 
-/// `demoQoveryAPIFailure(err)`.
-pub(crate) fn demo_qovery_api_failure(err: DemoError) -> DemoError {
-    new_demo_failure(ERROR_QOVERY_API, "A Qovery API request failed.", err)
+/// `demoRedactedAPIError(err, message)`.
+pub(crate) fn demo_redacted_api_error(err: &DemoError, message: &str) -> DemoError {
+    DemoError {
+        api_status: err.api_status,
+        ..DemoError::new(message)
+    }
+}
+
+/// `demoQoveryAPIFailure(operation, err)`.
+pub(crate) fn demo_qovery_api_failure(operation: &'static str, err: DemoError) -> DemoError {
+    let mut err = new_demo_failure(ERROR_QOVERY_API, "A Qovery API request failed.", err);
+    err.api_operation = operation;
+    err
+}
+
+/// `demoOrganizationAccessFailure(cfg, operation, err)`.
+pub(crate) fn demo_organization_access_failure(
+    cfg: &Config,
+    operation: &'static str,
+    err: DemoError,
+) -> DemoError {
+    if err.api_status != Some(403) {
+        return demo_qovery_api_failure(operation, err);
+    }
+    let message = format!(
+        "{}\nYour CLI context points to the organization {}, which your current Qovery login cannot access.\nRun `qovery context set` to pick another organization, or `qovery auth` to log in with another account, then run `qovery demo up` again.\nOrganization in the Console: {}",
+        err.message,
+        demo_organization_label(cfg),
+        demo_organization_console_url(&cfg.organization_id)
+    );
+    demo_qovery_api_failure(operation, err.wrap(message))
+}
+
+/// `demoCredentialsCreationFailure(cfg, err)`.
+pub(crate) fn demo_credentials_creation_failure(cfg: &Config, err: DemoError) -> DemoError {
+    if err.api_status != Some(403) {
+        return demo_qovery_api_failure(API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS, err);
+    }
+    let message = format!(
+        "{}\nThe organization {} has no On-Premise credentials yet, and your account is not allowed to create them: it needs the permission to manage infrastructure.\nAsk an organization admin to run `qovery demo up` once, or run `qovery context set` to pick an organization you administer.\nOrganization in the Console: {}",
+        err.message,
+        demo_organization_label(cfg),
+        demo_organization_console_url(&cfg.organization_id)
+    );
+    demo_qovery_api_failure(
+        API_OPERATION_CREATE_ON_PREMISE_CREDENTIALS,
+        err.wrap(message),
+    )
+}
+
+/// `demoOrganizationLabel(cfg)`.
+pub(crate) fn demo_organization_label(cfg: &Config) -> String {
+    if cfg.organization_name.is_empty() {
+        return cfg.organization_id.clone();
+    }
+    format!(
+        "{} ({})",
+        quote(&cfg.organization_name),
+        cfg.organization_id
+    )
+}
+
+/// `demoOrganizationConsoleURL(organizationID)`.
+pub(crate) fn demo_organization_console_url(organization_id: &str) -> String {
+    format!("https://console.qovery.com/organization/{organization_id}")
 }
 
 /// `demoFailureDetails(err)`.
@@ -114,6 +196,14 @@ pub(crate) fn demo_failure_details(err: &DemoError) -> (String, String) {
             DEMO_SAFE_ERROR_MESSAGE.to_string(),
         ),
     }
+}
+
+/// `demoFailureAPIDetails(err)`.
+pub(crate) fn demo_failure_api_details(err: &DemoError) -> (String, u16) {
+    if !err.api_operation.is_empty() {
+        return (err.api_operation.to_string(), err.api_status.unwrap_or(0));
+    }
+    (String::new(), 0)
 }
 
 /// `demoDockerDiskPressureError(nodeName, waited)`.
@@ -223,6 +313,23 @@ mod tests {
         let (code, safe_message) = demo_failure_details(&DemoError::new("boom"));
         assert_eq!(DEMO_UNKNOWN_ERROR_CODE, code);
         assert_eq!(DEMO_SAFE_ERROR_MESSAGE, safe_message);
+    }
+
+    #[test]
+    fn demo_redacted_api_error_keeps_only_the_http_status() {
+        let err = demo_redacted_api_error(
+            &DemoError {
+                api_status: Some(404),
+                ..DemoError::new("token=secret")
+            },
+            "cannot retrieve the Qovery Operator bootstrap",
+        );
+
+        assert_eq!(
+            "cannot retrieve the Qovery Operator bootstrap",
+            err.to_string()
+        );
+        assert_eq!(Some(404), err.api_status);
     }
 
     #[test]
