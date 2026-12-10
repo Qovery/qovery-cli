@@ -1,0 +1,508 @@
+package podaccess
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	streamhttp "k8s.io/streaming/pkg/httpstream"
+	streamspdy "k8s.io/streaming/pkg/httpstream/spdy"
+)
+
+// fakeStream is one stream of a fake API server connection; pod is the API server's side of a data stream.
+type fakeStream struct {
+	net.Conn
+	headers http.Header
+	// readOnly is the error stream: like SPDY, Close only ends the client's half, which never writes.
+	readOnly bool
+}
+
+func (s *fakeStream) Close() error {
+	if s.readOnly {
+		return nil
+	}
+	return s.Conn.Close()
+}
+
+func (s *fakeStream) Reset() error         { return s.Conn.Close() }
+func (s *fakeStream) Headers() http.Header { return s.headers }
+func (s *fakeStream) Identifier() uint32   { return 0 }
+
+type fakeStreamConn struct {
+	mu      sync.Mutex
+	token   string
+	headers []http.Header
+	pod     chan net.Conn
+	closed  chan struct{}
+	// errorMessage is what the API server sends on the error stream.
+	errorMessage string
+}
+
+func newFakeStreamConn(token string) *fakeStreamConn {
+	return &fakeStreamConn{token: token, pod: make(chan net.Conn, 1), closed: make(chan struct{})}
+}
+
+func (c *fakeStreamConn) CreateStream(headers http.Header) (streamhttp.Stream, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.headers = append(c.headers, headers.Clone())
+	local, remote := net.Pipe()
+	errorStream := headers.Get("streamType") == "error"
+	if errorStream {
+		go func() {
+			_, _ = remote.Write([]byte(c.errorMessage))
+			_ = remote.Close()
+		}()
+	} else {
+		c.pod <- remote
+	}
+	return &fakeStream{Conn: local, headers: headers, readOnly: errorStream}, nil
+}
+
+func (c *fakeStreamConn) Close() error {
+	select {
+	case <-c.closed:
+	default:
+		close(c.closed)
+	}
+	return nil
+}
+func (c *fakeStreamConn) CloseChan() <-chan bool             { return nil }
+func (c *fakeStreamConn) SetIdleTimeout(time.Duration)       {}
+func (c *fakeStreamConn) RemoveStreams(...streamhttp.Stream) {}
+
+type forwardHarness struct {
+	errorMessage string
+	// lifetime is how long each issued credential is valid; zero means 10 minutes.
+	lifetime time.Duration
+	clock    *fakeClock
+	out      bytes.Buffer
+	mu       sync.Mutex
+	issues   int
+	conns    []*fakeStreamConn
+	relayed  []net.Conn
+	f        *forwarder
+}
+
+func newForwardHarness(t *testing.T, issue func(n int) error) *forwardHarness {
+	t.Helper()
+	h := &forwardHarness{clock: &fakeClock{now: serverDate}}
+	now := serverDate
+	d := &direct{
+		probe:  func(context.Context, *credential) error { return nil },
+		cache:  testReachability(t, &now),
+		clock:  h.clock.clock(),
+		notice: &notifier{w: &h.out},
+	}
+	d.issue = func(_ context.Context, req issueRequest) (*credential, error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.issues++
+		assert.Equal(t, int32(600), req.DurationSeconds)
+		if err := issue(h.issues); err != nil {
+			return nil, err
+		}
+		received := d.clock.now()
+		lifetime := 10 * time.Minute
+		if h.lifetime != 0 {
+			lifetime = h.lifetime
+		}
+		return &credential{token: fmt.Sprintf("token-%d", h.issues), received: received, Deadline: received.Add(lifetime)}, nil
+	}
+	h.f = &forwarder{
+		direct: d,
+		req:    issueRequest{ServiceID: "service-1", DurationSeconds: portForwardSeconds},
+		port:   8080,
+		dial: func(cred *credential) (streamhttp.Connection, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			conn := newFakeStreamConn(cred.token)
+			conn.errorMessage = h.errorMessage
+			h.conns = append(h.conns, conn)
+			return conn, nil
+		},
+		relay: func(conn net.Conn) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.relayed = append(h.relayed, conn)
+			_ = conn.Close()
+		},
+	}
+	return h
+}
+
+// connect hands the forwarder a local connection and returns the client's side of it.
+func (h *forwardHarness) connect() (client net.Conn, done chan struct{}) {
+	client, local := net.Pipe()
+	done = make(chan struct{})
+	go func() {
+		h.f.handle(context.Background(), local)
+		close(done)
+	}()
+	return client, done
+}
+
+func noForwardIssueError(int) error { return nil }
+
+func TestDirectForwardStreamHeaders(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+
+	client, done := h.connect()
+	_, err := client.Write([]byte("ping"))
+	require.NoError(t, err)
+	pod := <-waitForConn(t, h).pod
+	buf := make([]byte, 4)
+	_, err = io.ReadFull(pod, buf)
+	require.NoError(t, err)
+	_, err = pod.Write([]byte("pong"))
+	require.NoError(t, err)
+	_, err = io.ReadFull(client, buf)
+	require.NoError(t, err)
+	_ = pod.Close()
+	<-done
+
+	assert.Equal(t, "pong", string(buf))
+	require.Len(t, h.conns[0].headers, 2)
+	assert.Equal(t, http.Header{"Streamtype": {"error"}, "Port": {"8080"}, "Requestid": {"0"}}, h.conns[0].headers[0])
+	assert.Equal(t, http.Header{"Streamtype": {"data"}, "Port": {"8080"}, "Requestid": {"0"}}, h.conns[0].headers[1])
+}
+
+func TestDirectForwardNewCredentialPerConnection(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+
+	for range 2 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 2, h.issues)
+	require.Len(t, h.conns, 2)
+	assert.Equal(t, "token-1", h.conns[0].token)
+	assert.Equal(t, "token-2", h.conns[1].token)
+	assert.Empty(t, h.relayed)
+}
+
+func TestDirectForwardFallsBackPerConnection(t *testing.T) {
+	h := newForwardHarness(t, func(n int) error {
+		if n == 1 {
+			return &fallbackError{reason: "agent_timeout", retry: true}
+		}
+		return nil
+	})
+
+	for range 2 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Len(t, h.relayed, 1)
+	assert.Len(t, h.conns, 1)
+	assert.False(t, h.f.relayAll.Load())
+	assert.Contains(t, h.out.String(), "Direct access failed (agent_timeout): using the Qovery relay for this connection.\n")
+}
+
+func TestDirectForwardRelayAfterThreeFailures(t *testing.T) {
+	h := newForwardHarness(t, func(int) error { return &fallbackError{reason: "agent_error", retry: true} })
+
+	for range 4 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 3, h.issues)
+	assert.Len(t, h.relayed, 4)
+	assert.True(t, h.f.relayAll.Load())
+	assert.Equal(t, "Direct access failed (agent_error): using the Qovery relay for this connection.\n"+
+		"Direct access failed (agent_error): using the Qovery relay for this connection.\n"+
+		"Direct access unavailable (agent_error): using the Qovery relay.\n", h.out.String())
+}
+
+func TestDirectForwardExpiredCredentialsCountAsFailures(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	h.lifetime = -time.Second
+
+	for range 4 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 3, h.issues)
+	assert.Len(t, h.relayed, 4)
+	for _, conn := range h.conns {
+		assert.Empty(t, conn.headers, "an expired credential opens no stream")
+		select {
+		case <-conn.closed:
+		default:
+			t.Error("the dialed connection is closed")
+		}
+	}
+	assert.Contains(t, h.out.String(), "Direct access failed (credential_expired): using the Qovery relay for this connection.\n")
+	assert.Contains(t, h.out.String(), "Direct access unavailable (credential_expired): using the Qovery relay.\n")
+}
+
+func TestDirectForwardRateLimitedUsesRelayPerConnection(t *testing.T) {
+	h := newForwardHarness(t, func(int) error { return &fallbackError{reason: reasonRateLimited} })
+
+	for range 4 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 3, h.issues)
+	assert.Len(t, h.relayed, 4)
+	assert.Equal(t, "Direct access failed (rate_limited): using the Qovery relay for this connection.\n"+
+		"Direct access failed (rate_limited): using the Qovery relay for this connection.\n"+
+		"Direct access unavailable (rate_limited): using the Qovery relay.\n", h.out.String())
+}
+
+func TestDirectForwardLastingReasonUsesRelayForEveryConnection(t *testing.T) {
+	h := newForwardHarness(t, func(int) error { return &fallbackError{reason: "setting_off"} })
+
+	for range 2 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 1, h.issues)
+	assert.Len(t, h.relayed, 2)
+	assert.Equal(t, "Direct access unavailable (setting_off): using the Qovery relay.\n", h.out.String())
+}
+
+func TestDialWithinTimesOutAsStreamFailed(t *testing.T) {
+	late := newFakeStreamConn("token-1")
+	release := make(chan struct{})
+	dial := func(*credential) (streamhttp.Connection, error) {
+		<-release
+		return late, nil
+	}
+
+	_, err := dialWithin(10*time.Millisecond, &credential{}, dial)
+	close(release)
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonStreamFailed, fb.reason)
+	assert.True(t, fb.retry)
+	select {
+	case <-late.closed:
+	case <-time.After(time.Second):
+		t.Fatal("the late connection is never closed")
+	}
+}
+
+func TestDirectForwardRetriesPinDenialThenRelays(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	dials := 0
+	h.f.dial = func(*credential) (streamhttp.Connection, error) {
+		dials++
+		return nil, forbidden()
+	}
+
+	client, done := h.connect()
+	_ = client.Close()
+	<-done
+
+	assert.Equal(t, 13, dials, "denials from 0 s to 3 s, every 250 ms")
+	assert.Len(t, h.relayed, 1)
+	assert.Contains(t, h.out.String(), "Direct access failed (pin_denied)")
+}
+
+func TestDirectForwardClosesAtExpiry(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+
+	client, done := h.connect()
+	pod := <-waitForConn(t, h).pod
+	h.clock.mu.Lock()
+	timers := h.clock.timers
+	h.clock.mu.Unlock()
+	require.Len(t, timers, 2)
+	assert.Equal(t, 5*time.Minute, timers[0].after)
+	assert.Equal(t, 10*time.Minute, timers[1].after)
+	timers[0].fire()
+	timers[1].fire()
+	<-done
+
+	_, err := client.Read(make([]byte, 1))
+	assert.Error(t, err, "the local connection is closed")
+	_ = pod.Close()
+	assert.Contains(t, h.out.String(), "Direct access credential expires in 5 minutes: the connection from pipe closes at 10:10:00.\n")
+	assert.Contains(t, h.out.String(), "Direct access credential expired: the connection from pipe is closed.\n")
+}
+
+func waitForConn(t *testing.T, h *forwardHarness) *fakeStreamConn {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(h.conns) == 1
+	}, time.Second, time.Millisecond)
+	return h.conns[0]
+}
+
+func TestDirectForwardRefusalClosesConnection(t *testing.T) {
+	h := newForwardHarness(t, func(int) error { return errRefused })
+
+	client, done := h.connect()
+	_ = client.Close()
+	<-done
+
+	assert.Empty(t, h.relayed)
+	assert.False(t, h.f.relayAll.Load())
+	assert.Equal(t, "Port-forward connection rejected: check your permissions or run 'qovery auth'\n", h.out.String())
+}
+
+func TestDialPortForwardSendsCredentialAndKeepsForbiddenTyped(t *testing.T) {
+	var requests []*http.Request
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"This credential is not pinned to this pod.","reason":"Forbidden","code":403}`))
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	_, err := dialPortForward(cred, time.Second)
+
+	assert.True(t, isForbidden(err), "%v", err)
+	require.Len(t, requests, 1, "no SPDY retry after a 403")
+	assert.Equal(t, "/api/v1/namespaces/z-env/pods/app-0/portforward", requests[0].URL.Path)
+	assert.Equal(t, "Bearer "+testToken, requests[0].Header.Get("Authorization"))
+}
+
+func TestDialPortForwardBoundsAStalledUpgrade(t *testing.T) {
+	release := make(chan struct{})
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer apiServer.Close()
+	defer close(release)
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+	start := time.Now()
+
+	_, err := dialPortForward(cred, 200*time.Millisecond)
+
+	assert.Error(t, err)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+func TestDirectForwardRelaysOnlyBeforeAnyByteMoved(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	h.errorMessage = "error forwarding port 8080 to pod app-0: connection refused"
+	relayStarted, relayed := make(chan struct{}), make(chan string, 1)
+	h.f.relay = func(conn net.Conn) {
+		close(relayStarted)
+		buf := make([]byte, len("GET / HTTP/1.1"))
+		_, _ = io.ReadFull(conn, buf)
+		relayed <- string(buf)
+		_ = conn.Close()
+	}
+
+	client, done := h.connect()
+	pod := <-waitForConn(t, h).pod
+	_ = pod.Close()
+	<-relayStarted
+	_, err := client.Write([]byte("GET / HTTP/1.1"))
+	require.NoError(t, err)
+	<-done
+
+	assert.Equal(t, "GET / HTTP/1.1", <-relayed, "the relay reads the connection from its first byte")
+	assert.Contains(t, h.out.String(), "Direct access failed (stream_failed): using the Qovery relay for this connection.\n")
+}
+
+func TestDirectForwardNeverRelaysBytesThePodGot(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	h.errorMessage = "error forwarding port 8080 to pod app-0: connection reset"
+
+	client, done := h.connect()
+	go func() { _, _ = client.Write([]byte("POST /orders")) }()
+	pod := <-waitForConn(t, h).pod
+	_, _ = io.ReadFull(pod, make([]byte, len("POST /orders")))
+	_ = pod.Close()
+	<-done
+
+	assert.Empty(t, h.relayed)
+	_, err := client.Read(make([]byte, 1))
+	assert.Error(t, err, "the local connection is closed, so the client retries on a new one")
+	assert.Equal(t, "Port-forward connection terminated: error forwarding port 8080 to pod app-0: connection reset\n", h.out.String())
+}
+
+func TestDirectForwardClosesOnceThePodAnswered(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	h.errorMessage = "lost connection to pod"
+
+	client, done := h.connect()
+	pod := <-waitForConn(t, h).pod
+	go func() {
+		_, _ = pod.Write([]byte("pong"))
+		_ = pod.Close()
+	}()
+	_, _ = io.ReadFull(client, make([]byte, 4))
+	<-done
+
+	assert.Empty(t, h.relayed)
+	assert.Equal(t, "Port-forward connection terminated: lost connection to pod\n", h.out.String())
+}
+
+// spdyEchoServer refuses the websocket upgrade, so the dial falls back to SPDY, then echoes each data stream.
+func spdyEchoServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "websocket" {
+			http.Error(w, "websocket not served", http.StatusBadRequest)
+			return
+		}
+		if _, err := streamhttp.Handshake(r, w, []string{"portforward.k8s.io"}); err != nil {
+			return
+		}
+		conn := streamspdy.NewResponseUpgrader().UpgradeResponse(w, r, func(stream streamhttp.Stream, _ <-chan struct{}) error {
+			go func() {
+				_, _ = io.Copy(stream, stream)
+				_ = stream.Close()
+			}()
+			return nil
+		})
+		if conn != nil {
+			<-conn.CloseChan()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestDialDeadlineNeverCutsAnOpenStream(t *testing.T) {
+	apiServer := spdyEchoServer(t)
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	streamConn, err := dialPortForward(cred, 50*time.Millisecond)
+	require.NoError(t, err)
+	defer func() { _ = streamConn.Close() }()
+	time.Sleep(200 * time.Millisecond)
+	headers := http.Header{}
+	headers.Set("streamType", "data")
+	stream, err := streamConn.CreateStream(headers)
+	require.NoError(t, err)
+	_, err = stream.Write([]byte("ping"))
+	require.NoError(t, err)
+	got := make([]byte, 4)
+	_, err = io.ReadFull(stream, got)
+
+	require.NoError(t, err)
+	assert.Equal(t, "ping", string(got))
+}

@@ -168,8 +168,9 @@ Files without a generator (`admin.json`, `context.json`, `token.json`, ...) are 
 Rust CLI upgrades to the Rust CLI (intentional difference with Go). It also stops with an error when the
 download is not a 200 (the Rust archives are attached a few minutes after GoReleaser publishes the release).
 
-`qovery shell --direct` connects to the pod through the cluster's Kubernetes API in Go. Here it has the same flag and
-help, but always uses the relay, without asking the API for a credential, and prints `Direct access unavailable
-(not_in_this_build): using the Qovery relay.` With `--ephemeral`, both CLIs use the relay and print the reason
-`ephemeral` instead. Drift until it is ported. The `shell ws direct` cases of `shell_ws.json` run both: the mock
-refuses Go's credential request with the reason Rust prints, and only that request is skipped (`skip_requests`).
+`qovery shell --direct` and `qovery port-forward --direct` connect to the pod through the cluster's Kubernetes API in
+Go. Here they have the same flag and help, but always use the relay, without asking the API for a credential, and
+print `Direct access unavailable (not_in_this_build): using the Qovery relay.` once per command. With
+`shell --ephemeral`, both CLIs use the relay and print the reason `ephemeral` instead. Drift until they are ported.
+The `shell ws direct` cases of `shell_ws.json` run both: the mock refuses Go's credential request with the reason Rust
+prints, and only that request is skipped (`skip_requests`).
