@@ -1,0 +1,274 @@
+package podaccess
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/containerd/console"
+	"github.com/qovery/qovery-client-go"
+	"golang.org/x/term"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/kubernetes/scheme"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/tools/remotecommand"
+	utilexec "k8s.io/client-go/util/exec"
+
+	"github.com/qovery/qovery-cli/pkg"
+)
+
+const (
+	reasonEphemeral   = "ephemeral"
+	maxDirectFailures = 3
+	// A connection that lasted this long resets the backoff and the failure count.
+	stableConnection = 30 * time.Second
+)
+
+var backoffSteps = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second}
+
+// backoff is the wait before reconnect number attempt, with jitter in [0, 1) adding up to 20 %.
+func backoff(attempt int, jitter float64) time.Duration {
+	step := backoffSteps[min(attempt, len(backoffSteps)-1)]
+	return step + time.Duration(float64(step)*0.2*jitter)
+}
+
+type streams struct {
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+	tty    bool
+	size   *remotecommand.TerminalSize
+}
+
+type shellSession struct {
+	*direct
+	req          issueRequest
+	command      []string
+	streams      func(ctx context.Context) (streams, error)
+	closeConsole func()
+	exec         func(ctx context.Context, cred *credential, command []string, st streams) error
+	jitter       func() float64
+}
+
+// ExecShellDirect opens the shell through the cluster's Kubernetes API, and runs relay when it can't.
+func ExecShellDirect(req *pkg.ShellRequest, relay func()) {
+	notice := &notifier{w: os.Stderr}
+	if req.EphemeralMode != "" {
+		notice.fallback(&fallbackError{reason: reasonEphemeral})
+		relay()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		select {
+		case <-signals:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	console := &terminal{notice: notice}
+	session := &shellSession{
+		direct:       newDirect(string(req.ClusterID), notice),
+		req:          issueRequest{ServiceID: string(req.ServiceID), Action: qovery.PODACCESSCREDENTIALACTION_SHELL, PodName: req.PodName, ContainerName: req.ContainerName},
+		command:      req.Command,
+		streams:      console.streams,
+		closeConsole: console.close,
+		exec:         execInPod,
+		jitter:       rand.Float64,
+	}
+	session.runOrRelay(ctx, relay)
+}
+
+func (s *shellSession) runOrRelay(ctx context.Context, relay func()) {
+	fallback := s.run(ctx)
+	s.closeConsole()
+	if fallback != nil {
+		s.notice.fallback(fallback)
+		relay()
+	}
+}
+
+// run returns the reason to use the relay, or nil once the shell is over.
+func (s *shellSession) run(ctx context.Context) *fallbackError {
+	failures, waits := 0, 0
+	for {
+		stable, expired, err := s.connectOnce(ctx)
+		var exitErr utilexec.ExitError
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case expired:
+			s.notice.say("Direct access credential expired: reconnecting with a new one.")
+			failures, waits = 0, 0
+			continue
+		case err == nil, errors.As(err, &exitErr):
+			return nil
+		case errors.Is(err, errRefused):
+			s.notice.say("Shell connection rejected: check your permissions or run 'qovery auth'")
+			return nil
+		case stable:
+			failures, waits = 0, 0
+			s.notice.say("Direct shell connection lost: reconnecting.")
+		default:
+			fallback := asFallback(err)
+			failures++
+			if !fallback.retry || failures >= maxDirectFailures {
+				return fallback
+			}
+			s.notice.say("Direct access failed (%s): retrying.", printable(fallback.reason))
+		}
+		if !s.clock.sleep(ctx, backoff(waits, s.jitter())) {
+			return nil
+		}
+		waits++
+	}
+}
+
+// connectOnce runs one shell connection with a new credential. stable means it lasted stableConnection.
+func (s *shellSession) connectOnce(ctx context.Context) (stable, expired bool, err error) {
+	cred, err := s.issueReachable(ctx, s.req)
+	if err != nil {
+		return false, false, err
+	}
+	var started time.Time
+	expired, err = s.untilExpiry(ctx, cred, "this shell", func(ctx context.Context) error {
+		return s.retryPinDenial(ctx, cred, func() error {
+			st, err := s.streams(ctx)
+			if err != nil {
+				return err
+			}
+			started = s.clock.now()
+			return s.exec(ctx, cred, s.command, st)
+		})
+	})
+	return !started.IsZero() && s.clock.now().Sub(started) >= stableConnection, expired, err
+}
+
+func execInPod(ctx context.Context, cred *credential, command []string, st streams) error {
+	cfg := restConfig(cred)
+	core, err := corev1client.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	execURL := core.RESTClient().Post().Namespace(cred.Namespace).Resource("pods").Name(cred.PodName).SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: cred.ContainerName, Command: command, Stdin: true, Stdout: true, Stderr: !st.tty, TTY: st.tty,
+		}, scheme.ParameterCodec).URL()
+	spdyExecutor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, execURL)
+	if err != nil {
+		return err
+	}
+	wsExecutor, err := remotecommand.NewWebSocketExecutor(cfg, http.MethodGet, execURL.String())
+	if err != nil {
+		return err
+	}
+	executor, err := remotecommand.NewFallbackExecutor(wsExecutor, spdyExecutor, shouldUseSPDY)
+	if err != nil {
+		return err
+	}
+	opts := remotecommand.StreamOptions{Stdin: st.stdin, Stdout: st.stdout, Stderr: st.stderr, Tty: st.tty}
+	if st.size != nil {
+		opts.TerminalSizeQueue = &onceSize{size: st.size}
+	}
+	return executor.StreamWithContext(ctx, opts)
+}
+
+// terminal opens the console on the first connection and keeps one stdin reader for every reconnect.
+type terminal struct {
+	notice  *notifier
+	console console.Console
+	size    *remotecommand.TerminalSize
+	input   chan []byte
+}
+
+func (t *terminal) streams(ctx context.Context) (streams, error) {
+	if t.input == nil {
+		var in io.Reader = os.Stdin
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			current := console.Current()
+			if err := current.SetRaw(); err != nil {
+				return streams{}, err
+			}
+			t.console, in = current, current
+			t.notice.raw.Store(true)
+			if size, err := current.Size(); err == nil {
+				t.size = &remotecommand.TerminalSize{Width: size.Width, Height: size.Height}
+			}
+		}
+		t.input = make(chan []byte)
+		go readInput(in, t.input)
+	}
+	st := streams{stdin: &connectionInput{ctx: ctx, input: t.input}, stdout: os.Stdout, tty: t.console != nil, size: t.size}
+	if t.console != nil {
+		st.stdout = t.console
+	} else {
+		st.stderr = os.Stderr
+	}
+	return st, nil
+}
+
+func (t *terminal) close() {
+	if t.console != nil {
+		_ = t.console.Reset()
+		t.notice.raw.Store(false)
+	}
+}
+
+func readInput(in io.Reader, input chan<- []byte) {
+	defer close(input)
+	buf := make([]byte, pkg.StdinBufferSize)
+	for {
+		n, err := in.Read(buf)
+		if n > 0 {
+			input <- bytes.Clone(buf[:n])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// connectionInput gives one connection the shared stdin, and EOF once that connection is over.
+type connectionInput struct {
+	ctx   context.Context
+	input <-chan []byte
+	rest  []byte
+}
+
+func (c *connectionInput) Read(p []byte) (int, error) {
+	if len(c.rest) == 0 {
+		select {
+		case <-c.ctx.Done():
+			return 0, io.EOF
+		case data, ok := <-c.input:
+			if !ok {
+				return 0, io.EOF
+			}
+			c.rest = data
+		}
+	}
+	n := copy(p, c.rest)
+	c.rest = c.rest[n:]
+	return n, nil
+}
+
+// onceSize sends the initial terminal size, as the relay does: no resize.
+type onceSize struct{ size *remotecommand.TerminalSize }
+
+func (o *onceSize) Next() *remotecommand.TerminalSize {
+	size := o.size
+	o.size = nil
+	return size
+}

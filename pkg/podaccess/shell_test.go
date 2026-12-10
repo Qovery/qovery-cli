@@ -1,0 +1,369 @@
+package podaccess
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilexec "k8s.io/client-go/util/exec"
+	streamhttp "k8s.io/streaming/pkg/httpstream"
+
+	"github.com/qovery/qovery-cli/pkg"
+)
+
+type fakeTimer struct {
+	after time.Duration
+	fire  func()
+}
+
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	sleeps []time.Duration
+	timers []fakeTimer
+}
+
+func (c *fakeClock) clock() clock {
+	return clock{
+		now: func() time.Time {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.now
+		},
+		sleep: func(ctx context.Context, d time.Duration) bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.sleeps = append(c.sleeps, d)
+			c.now = c.now.Add(d)
+			return ctx.Err() == nil
+		},
+		after: func(d time.Duration, f func()) func() bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.timers = append(c.timers, fakeTimer{after: d, fire: f})
+			return func() bool { return true }
+		},
+	}
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func (c *fakeClock) elapsed() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now.Sub(serverDate)
+}
+
+type shellHarness struct {
+	// lifetime is how long each issued credential is valid; zero means one hour.
+	lifetime time.Duration
+	clock    *fakeClock
+	out      bytes.Buffer
+	issues   int
+	tokens   []string
+	execAt   []time.Duration
+	relays   int
+	closed   bool
+	session  *shellSession
+}
+
+// newShellHarness builds a session whose issue and exec are scripted by the call number, from 1.
+func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHarness, ctx context.Context, n int, st streams) error) *shellHarness {
+	t.Helper()
+	h := &shellHarness{clock: &fakeClock{now: serverDate}}
+	now := serverDate
+	d := &direct{
+		probe:  func(context.Context, *credential) error { return nil },
+		cache:  testReachability(t, &now),
+		clock:  h.clock.clock(),
+		notice: &notifier{w: &h.out},
+	}
+	d.issue = func(context.Context, issueRequest) (*credential, error) {
+		h.issues++
+		if err := issue(h.issues); err != nil {
+			return nil, err
+		}
+		received := d.clock.now()
+		lifetime := time.Hour
+		if h.lifetime != 0 {
+			lifetime = h.lifetime
+		}
+		return &credential{token: fmt.Sprintf("token-%d", h.issues), received: received, Deadline: received.Add(lifetime)}, nil
+	}
+	h.session = &shellSession{
+		direct: d,
+		req:    shellIssue(),
+		streams: func(context.Context) (streams, error) {
+			return streams{stdin: strings.NewReader(""), stdout: io.Discard}, nil
+		},
+		closeConsole: func() { h.closed = true },
+		jitter:       func() float64 { return 0 },
+	}
+	execs := 0
+	h.session.exec = func(ctx context.Context, cred *credential, _ []string, st streams) error {
+		execs++
+		h.tokens = append(h.tokens, cred.token)
+		h.execAt = append(h.execAt, h.clock.elapsed())
+		return exec(h, ctx, execs, st)
+	}
+	return h
+}
+
+func (h *shellHarness) run() {
+	h.session.runOrRelay(context.Background(), func() { h.relays++ })
+}
+
+func noIssueError(int) error { return nil }
+
+func forbidden() error {
+	return &streamhttp.UpgradeFailureError{Cause: apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "app-0", errors.New("not pinned"))}
+}
+
+func TestDirectShellNewCredentialPerConnection(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(h *shellHarness, _ context.Context, n int, _ streams) error {
+		if n == 1 {
+			h.clock.advance(stableConnection)
+			return errors.New("connection reset by peer")
+		}
+		return nil
+	})
+
+	h.run()
+
+	assert.Equal(t, 2, h.issues)
+	assert.Equal(t, []string{"token-1", "token-2"}, h.tokens)
+	assert.Equal(t, []time.Duration{time.Second}, h.clock.sleeps)
+	assert.Equal(t, "Direct shell connection lost: reconnecting.\n", h.out.String())
+	assert.Zero(t, h.relays)
+}
+
+func TestDirectShellResetsBackoffOnlyAfterThirtySeconds(t *testing.T) {
+	lasted := []time.Duration{stableConnection, 5 * time.Second, 5 * time.Second, stableConnection, 5 * time.Second}
+	h := newShellHarness(t, noIssueError, func(h *shellHarness, _ context.Context, n int, _ streams) error {
+		if n > len(lasted) {
+			return nil
+		}
+		h.clock.advance(lasted[n-1])
+		return errors.New("connection reset by peer")
+	})
+
+	h.run()
+
+	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, time.Second, 2 * time.Second}, h.clock.sleeps)
+	assert.Equal(t, 6, h.issues)
+	assert.Zero(t, h.relays)
+
+	h = newShellHarness(t, noIssueError, func(h *shellHarness, _ context.Context, _ int, _ streams) error {
+		h.clock.advance(stableConnection - time.Second)
+		return errors.New("connection reset by peer")
+	})
+
+	h.run()
+
+	assert.Equal(t, 3, h.issues)
+	assert.Equal(t, 1, h.relays)
+	assert.Contains(t, h.out.String(), "Direct access unavailable (stream_failed): using the Qovery relay.")
+}
+
+func TestDirectShellRemoteExitEndsRun(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(*shellHarness, context.Context, int, streams) error {
+		return utilexec.CodeExitError{Err: errors.New("command terminated with exit code 2"), Code: 2}
+	})
+
+	h.run()
+
+	assert.Equal(t, 1, h.issues)
+	assert.Zero(t, h.relays)
+	assert.Empty(t, h.out.String())
+}
+
+func TestDirectShellBackoffSequence(t *testing.T) {
+	want := []time.Duration{1, 2, 4, 8, 16, 30, 30}
+	for attempt, step := range want {
+		assert.Equal(t, step*time.Second, backoff(attempt, 0))
+		assert.Equal(t, step*time.Second*6/5, backoff(attempt, 1))
+	}
+
+	h := newShellHarness(t, func(n int) error {
+		if n == 1 {
+			return nil
+		}
+		return &fallbackError{reason: "agent_timeout", retry: true}
+	}, func(h *shellHarness, _ context.Context, _ int, _ streams) error {
+		h.clock.advance(stableConnection)
+		return errors.New("connection reset by peer")
+	})
+	h.session.jitter = func() float64 { return 0.5 }
+
+	h.run()
+
+	assert.Equal(t, []time.Duration{1100 * time.Millisecond, 2200 * time.Millisecond, 4400 * time.Millisecond}, h.clock.sleeps)
+	assert.Equal(t, 4, h.issues)
+	assert.Equal(t, 1, h.relays)
+}
+
+func TestDirectShellExpiredCredentialsBackOffThenRelay(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(h *shellHarness, _ context.Context, _ int, _ streams) error {
+		h.clock.advance(stableConnection)
+		h.lifetime = -time.Second
+		return errors.New("connection reset by peer")
+	})
+
+	h.run()
+
+	assert.Equal(t, 4, h.issues, "one stable connection, then three credentials expired on arrival")
+	assert.Equal(t, []string{"token-1"}, h.tokens, "an expired credential never connects")
+	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}, h.clock.sleeps)
+	assert.Equal(t, 1, h.relays)
+	assert.Contains(t, h.out.String(), "Direct access unavailable (credential_expired): using the Qovery relay.")
+}
+
+func TestDirectShellRelayAfterThreeFailures(t *testing.T) {
+	h := newShellHarness(t, func(int) error { return &fallbackError{reason: "agent_error", retry: true} }, nil)
+
+	h.run()
+
+	assert.Equal(t, 3, h.issues)
+	assert.Equal(t, 1, h.relays)
+	assert.True(t, h.closed)
+	assert.Equal(t, "Direct access failed (agent_error): retrying.\n"+
+		"Direct access failed (agent_error): retrying.\n"+
+		"Direct access unavailable (agent_error): using the Qovery relay.\n", h.out.String())
+}
+
+func TestDirectShellImmediateRelay(t *testing.T) {
+	for _, reason := range []string{reasonRouteAbsent, reasonRateLimited, reasonAPIUnreachable, "flag_off", "a_reason_of_tomorrow"} {
+		h := newShellHarness(t, func(int) error { return &fallbackError{reason: reason, message: "Ask your admin."} }, nil)
+
+		h.run()
+
+		assert.Equal(t, 1, h.issues, reason)
+		assert.Equal(t, 1, h.relays, reason)
+		assert.Empty(t, h.clock.sleeps, reason)
+		assert.Equal(t, "Direct access unavailable ("+reason+"): using the Qovery relay.\nAsk your admin.\n", h.out.String())
+	}
+}
+
+func TestDirectShellRefusalEndsWithoutRelay(t *testing.T) {
+	h := newShellHarness(t, func(int) error { return errRefused }, nil)
+
+	h.run()
+
+	assert.Zero(t, h.relays)
+	assert.Equal(t, "Shell connection rejected: check your permissions or run 'qovery auth'\n", h.out.String())
+}
+
+func TestDirectShellPinDenialRetriedForThreeSeconds(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(h *shellHarness, _ context.Context, _ int, _ streams) error {
+		if h.clock.elapsed() < time.Second {
+			return forbidden()
+		}
+		return nil
+	})
+
+	h.run()
+
+	assert.Equal(t, 1, h.issues)
+	assert.Equal(t, []time.Duration{0, 250 * time.Millisecond, 500 * time.Millisecond, 750 * time.Millisecond, time.Second}, h.execAt)
+	assert.Zero(t, h.relays)
+
+	h = newShellHarness(t, noIssueError, func(*shellHarness, context.Context, int, streams) error { return forbidden() })
+
+	h.run()
+
+	assert.Equal(t, 3, h.issues)
+	assert.Equal(t, 1, h.relays)
+	assert.Contains(t, h.out.String(), "Direct access unavailable (pin_denied): using the Qovery relay.")
+	firstCredential := 0
+	for _, token := range h.tokens {
+		if token == "token-1" {
+			firstCredential++
+		}
+	}
+	assert.Equal(t, 13, firstCredential, "denials from 0 s to 3 s, every 250 ms")
+}
+
+func TestDirectShellWarnsAndClosesAtExpiry(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(h *shellHarness, ctx context.Context, n int, _ streams) error {
+		if n > 1 {
+			return nil
+		}
+		require.Len(t, h.clock.timers, 2)
+		assert.Equal(t, 55*time.Minute, h.clock.timers[0].after)
+		assert.Equal(t, time.Hour, h.clock.timers[1].after)
+		h.clock.timers[0].fire()
+		h.clock.timers[1].fire()
+		<-ctx.Done()
+		return nil
+	})
+
+	h.run()
+
+	assert.Equal(t, 2, h.issues)
+	assert.Empty(t, h.clock.sleeps)
+	assert.Equal(t, "Direct access credential expires in 5 minutes: this shell closes at 11:00:00.\n"+
+		"Direct access credential expired: reconnecting with a new one.\n", h.out.String())
+}
+
+func TestDirectShellEphemeralUsesRelay(t *testing.T) {
+	relays := 0
+	stderr := captureStderr(t, func() {
+		ExecShellDirect(&pkg.ShellRequest{EphemeralMode: "clone"}, func() { relays++ })
+	})
+
+	assert.Equal(t, 1, relays)
+	assert.Equal(t, "Direct access unavailable (ephemeral): using the Qovery relay.", stderr)
+}
+
+func captureStderr(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = w
+	defer func() { os.Stderr = stderr }()
+	f()
+	require.NoError(t, w.Close())
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+	return strings.TrimSpace(string(out))
+}
+
+func TestExecInPodSendsCredentialAndKeepsForbiddenTyped(t *testing.T) {
+	var requests []*http.Request
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"This credential is not pinned to this pod.","reason":"Forbidden","code":403}`))
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName, cred.ContainerName = "z-env", "app-0", "app"
+
+	err := execInPod(context.Background(), cred, []string{"sh"}, streams{stdin: strings.NewReader(""), stdout: io.Discard, tty: true})
+
+	assert.True(t, isForbidden(err), "%v", err)
+	require.Len(t, requests, 1, "no SPDY retry after a 403")
+	assert.Equal(t, http.MethodGet, requests[0].Method)
+	assert.Equal(t, "/api/v1/namespaces/z-env/pods/app-0/exec", requests[0].URL.Path)
+	assert.Equal(t, "command=sh&container=app&stdin=true&stdout=true&tty=true", requests[0].URL.RawQuery)
+	assert.Equal(t, "Bearer "+testToken, requests[0].Header.Get("Authorization"))
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qovery/qovery-cli/pkg"
+	"github.com/qovery/qovery-cli/pkg/podaccess"
 	"github.com/qovery/qovery-cli/pkg/usercontext"
 	"github.com/qovery/qovery-cli/utils"
 )
@@ -68,6 +69,10 @@ var shellCmd = &cobra.Command{
 		} else if cmd.Flags().Changed("mode") {
 			utils.PrintlnInfo("--mode has no effect without --ephemeral; ignoring it.")
 		}
+		if directFlag {
+			podaccess.ExecShellDirect(shellRequest, func() { pkg.ExecShell(shellRequest, endpoint) })
+			return
+		}
 		pkg.ExecShell(shellRequest, endpoint)
 	},
 }
@@ -80,7 +85,10 @@ var (
 	ephemeralMode    string
 	cpuOverride      string
 	memoryOverride   string
+	directFlag       bool
 )
+
+const directFlagUsage = "connect straight to the cluster's Kubernetes API, bypassing the Qovery relay (falls back to the relay when it can't)"
 
 func shellRequestWithContextFlags() (*pkg.ShellRequest, error) {
 	tokenType, token, err := utils.GetAccessToken(false)
@@ -361,6 +369,7 @@ func init() {
 	shellCmd.Flags().StringVarP(&serviceName, "service", "", "", "Service Name")
 	shellCmd.Flags().StringVarP(&podName, "pod", "p", "", "pod name where to exec into")
 	shellCmd.Flags().StringVar(&podContainerName, "container", "", "container name inside the pod")
+	shellCmd.Flags().BoolVar(&directFlag, "direct", false, directFlagUsage)
 	shellCmd.Flags().BoolVar(&ephemeral, "ephemeral", false, "spawn an ephemeral shell instead of connecting to an existing pod")
 	shellCmd.Flags().StringVar(&ephemeralMode, "mode", "clone", "ephemeral mode: 'clone' (new isolated pod, Heroku-style) or 'debug' (ephemeral container injected into existing pod, kubectl-debug style)")
 	shellCmd.Flags().StringVar(&cpuOverride, "cpu", "", "override CPU request+limit for the ephemeral pod (e.g. '500m', '2')")

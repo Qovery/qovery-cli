@@ -167,3 +167,8 @@ Files without a generator (`admin.json`, `context.json`, `token.json`, ...) are 
 `qovery upgrade` downloads the Rust archive (`qovery-cli-rust_*`) where Go downloads `qovery-cli_*`, so the
 Rust CLI upgrades to the Rust CLI (intentional difference with Go). It also stops with an error when the
 download is not a 200 (the Rust archives are attached a few minutes after GoReleaser publishes the release).
+
+`qovery shell --direct` connects to the pod through the cluster's Kubernetes API in Go. Here it has the same flag and
+help, but always uses the relay, without asking the API for a credential, and prints `Direct access unavailable
+(not_in_this_build): using the Qovery relay.` With `--ephemeral`, both CLIs use the relay and print the reason
+`ephemeral` instead. Drift until it is ported; no scenario uses `--direct`.
