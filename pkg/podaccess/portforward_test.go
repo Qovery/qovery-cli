@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -263,11 +264,30 @@ func TestDirectForwardRateLimitedUsesRelayPerConnection(t *testing.T) {
 		<-done
 	}
 
-	assert.Equal(t, 3, h.issues)
+	assert.Equal(t, 4, h.issues, "every connection tries direct again")
 	assert.Len(t, h.relayed, 4)
-	assert.Equal(t, "Direct access failed (rate_limited): using the Qovery relay for this connection.\n"+
-		"Direct access failed (rate_limited): using the Qovery relay for this connection.\n"+
-		"Direct access unavailable (rate_limited): using the Qovery relay.\n", h.out.String())
+	assert.False(t, h.f.relayAll.Load())
+	assert.Equal(t, strings.Repeat("Direct access failed (rate_limited): using the Qovery relay for this connection.\n", 4), h.out.String())
+}
+
+func TestDirectForwardRateLimitIsNotAFailure(t *testing.T) {
+	reasons := []error{
+		&fallbackError{reason: "agent_error", retry: true},
+		&fallbackError{reason: "agent_error", retry: true},
+		&fallbackError{reason: reasonRateLimited},
+		&fallbackError{reason: "agent_error", retry: true},
+	}
+	h := newForwardHarness(t, func(n int) error { return reasons[n-1] })
+	switched := []bool{}
+
+	for range 4 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+		switched = append(switched, h.f.relayAll.Load())
+	}
+
+	assert.Equal(t, []bool{false, false, false, true}, switched, "the third failure is the fourth connection")
 }
 
 func TestDirectForwardLastingReasonUsesRelayForEveryConnection(t *testing.T) {

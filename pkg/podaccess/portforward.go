@@ -108,7 +108,7 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 }
 
 // fallBack hands one connection to the relay, and every next one after 3 failures in a row or a lasting reason.
-// rate_limited is not lasting here: one credential per connection reaches the limit, which frees up within a minute.
+// rate_limited is neither: q-core's limit frees up within a minute, so the next connections try direct again.
 func (f *forwarder) fallBack(conn net.Conn, err error) {
 	if errors.Is(err, errRefused) {
 		f.notice.say("Port-forward connection rejected: check your permissions or run 'qovery auth'")
@@ -116,12 +116,14 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 		return
 	}
 	fallback := asFallback(err)
-	lasting := !fallback.retry && fallback.reason != reasonRateLimited
-	if lasting || f.failures.Add(1) >= maxDirectFailures {
+	switch {
+	case fallback.reason == reasonRateLimited:
+		f.notice.failed(fallback, "using the Qovery relay for this connection")
+	case !fallback.retry || f.failures.Add(1) >= maxDirectFailures:
 		if f.relayAll.CompareAndSwap(false, true) {
 			f.notice.fallback(fallback)
 		}
-	} else {
+	default:
 		f.notice.failed(fallback, "using the Qovery relay for this connection")
 	}
 	f.relay(conn)
