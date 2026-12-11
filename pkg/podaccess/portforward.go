@@ -29,8 +29,8 @@ import (
 
 const (
 	dialTimeout = 10 * time.Second
-	// A new connection gets a new credential once the shared one has less than this left.
-	renewMargin = 2 * time.Minute
+	// A new connection gets a new credential once the shared one has less than this left, so it runs at least that.
+	renewMargin = 10 * time.Minute
 )
 
 type forwarder struct {
