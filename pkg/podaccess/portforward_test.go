@@ -277,6 +277,9 @@ func TestDirectForwardConnectionsShareOneIssue(t *testing.T) {
 
 	assert.Equal(t, int32(1), issues.Load(), "one issue, its error shared by every connection asking meanwhile")
 	assert.Len(t, h.relayed, 5)
+	assert.Equal(t, int32(1), h.f.failures.Load(), "a shared failure counts once")
+	assert.False(t, h.f.relayAll.Load())
+	assert.Equal(t, 1, strings.Count(h.out.String(), "Direct access failed (agent_error)"), "and is reported once")
 }
 
 func TestDirectForwardFallsBackPerConnection(t *testing.T) {
@@ -679,6 +682,24 @@ func TestDialPortForwardGoesThroughTheProxy(t *testing.T) {
 	_, err = io.ReadFull(stream, got)
 	require.NoError(t, err)
 	assert.Equal(t, "ping", string(got))
+}
+
+func TestDialPortForwardStopsOnARejectedToken(t *testing.T) {
+	var requests []string
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}`))
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	_, err := dialPortForwardVia(cred, time.Second, noProxy)
+
+	assert.True(t, refusedByAPIServer(err), "%v", err)
+	assert.Equal(t, []string{http.MethodGet}, requests, "no SPDY retry after a 401")
 }
 
 func TestDialPortForwardRefusesACredentialWithoutCA(t *testing.T) {

@@ -17,7 +17,6 @@ import (
 
 	"github.com/qovery/qovery-client-go"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
@@ -76,19 +75,21 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 		f.relay(conn)
 		return
 	}
-	cred, err := f.shared.get(f.clock.now(), func() (*credential, error) { return f.issueReachable(ctx, f.req) })
+	cred, issued, err := f.shared.get(f.clock.now(), func() (*credential, error) { return f.issueReachable(ctx, f.req) })
+	if err != nil {
+		f.fallBack(conn, err, issued)
+		return
+	}
 	var streamConn streamhttp.Connection
-	if err == nil {
-		err = f.retryPinDenial(ctx, cred, func() (dialErr error) {
-			streamConn, dialErr = f.dial(cred)
-			return dialErr
-		})
-		if refusedByAPIServer(err) {
-			f.shared.refused(cred)
-		}
+	err = f.retryPinDenial(ctx, cred, func() (dialErr error) {
+		streamConn, dialErr = f.dial(cred)
+		return dialErr
+	})
+	if refusedByAPIServer(err) {
+		f.shared.refused(cred)
 	}
 	if err != nil {
-		f.fallBack(conn, err)
+		f.fallBack(conn, err, true)
 		return
 	}
 	from := conn.RemoteAddr().String()
@@ -100,7 +101,7 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 	})
 	_ = streamConn.Close()
 	if !expired && err != nil && !result.answered && !result.forwarded {
-		f.fallBack(conn, asFallback(err))
+		f.fallBack(conn, asFallback(err), true)
 		return
 	}
 	if result.answered {
@@ -117,8 +118,9 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 }
 
 // fallBack hands one connection to the relay, and every next one after 3 failures in a row or a lasting reason.
-// rate_limited is neither: q-core's limit frees up within a minute, so the next connections try direct again.
-func (f *forwarder) fallBack(conn net.Conn, err error) {
+// rate_limited is neither: q-core's limit frees up within a minute, so the next connections try direct again. own is
+// false for a connection that shared another one's failed issue: that one already counted and reported it.
+func (f *forwarder) fallBack(conn net.Conn, err error, own bool) {
 	if errors.Is(err, errRefused) {
 		f.notice.say("Port-forward connection rejected: check your permissions or run 'qovery auth'")
 		_ = conn.Close()
@@ -126,6 +128,7 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 	}
 	fallback := asFallback(err)
 	switch {
+	case !own:
 	case fallback.reason == reasonRateLimited:
 		f.notice.failed(fallback, "using the Qovery relay for this connection")
 	case !fallback.retry || f.failures.Add(1) >= maxDirectFailures:
@@ -153,17 +156,18 @@ type issueCall struct {
 	err  error
 }
 
-func (s *sharedCredential) get(now time.Time, issue func() (*credential, error)) (*credential, error) {
+// get returns the credential to use, and whether this caller ran the issue.
+func (s *sharedCredential) get(now time.Time, issue func() (*credential, error)) (*credential, bool, error) {
 	s.mu.Lock()
 	if c := s.current; c != nil && now.Before(c.Deadline.Add(-renewMargin)) {
 		s.mu.Unlock()
-		return c, nil
+		return c, false, nil
 	}
 	call := s.inflight
 	if call != nil {
 		s.mu.Unlock()
 		<-call.done
-		return call.cred, call.err
+		return call.cred, false, call.err
 	}
 	call = &issueCall{done: make(chan struct{})}
 	s.inflight = call
@@ -176,7 +180,7 @@ func (s *sharedCredential) get(now time.Time, issue func() (*credential, error))
 	}
 	s.mu.Unlock()
 	close(call.done)
-	return call.cred, call.err
+	return call.cred, true, call.err
 }
 
 func (s *sharedCredential) refused(cred *credential) {
@@ -194,11 +198,7 @@ func refusedByAPIServer(err error) bool {
 	if errors.As(err, &fb) {
 		return fb.reason == reasonPinDenied
 	}
-	var upgradeErr *streamhttp.UpgradeFailureError
-	if errors.As(err, &upgradeErr) {
-		err = upgradeErr.Cause
-	}
-	return apierrors.IsUnauthorized(err)
+	return isUnauthorized(err)
 }
 
 // dialPortForward opens the port-forward connection within timeout. client-go's dialers take no context, so the
