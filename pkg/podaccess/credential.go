@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/qovery/qovery-client-go"
@@ -125,7 +126,8 @@ func issueFailure(res *http.Response, err error) error {
 	case res.StatusCode == http.StatusNotFound:
 		return &fallbackError{reason: reasonRouteAbsent}
 	case res.StatusCode == http.StatusTooManyRequests:
-		return &fallbackError{reason: reasonRateLimited, message: body.Message}
+		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		return &fallbackError{reason: reasonRateLimited, message: body.Message, retryAfter: time.Duration(max(seconds, 0)) * time.Second}
 	case res.StatusCode == http.StatusConflict && body.Reason != "":
 		retry := body.Reason == "agent_timeout" || body.Reason == "agent_error"
 		return &fallbackError{reason: body.Reason, message: body.Message, retry: retry}

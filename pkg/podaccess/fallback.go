@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode"
 )
 
@@ -31,6 +32,8 @@ type fallbackError struct {
 	// message is q-core's text for its reason.
 	message string
 	retry   bool
+	// retryAfter is when q-core lets a new credential through, after a 429.
+	retryAfter time.Duration
 }
 
 func (f *fallbackError) Error() string { return "direct access unavailable: " + f.reason }

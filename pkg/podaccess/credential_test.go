@@ -55,6 +55,8 @@ type issueServer struct {
 	auth     []string
 	// date is the Date header; nil drops it.
 	date []string
+	// headers are more response headers.
+	headers map[string]string
 }
 
 func newIssueServer(t *testing.T, status int, body any) *issueServer {
@@ -74,6 +76,9 @@ func newIssueServerFunc(t *testing.T, respond func(r *http.Request) (int, any)) 
 		status, body := respond(r)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header()["Date"] = s.date
+		for name, value := range s.headers {
+			w.Header().Set(name, value)
+		}
 		w.WriteHeader(status)
 		if body != nil {
 			_ = json.NewEncoder(w).Encode(body)
@@ -147,6 +152,22 @@ func TestIssueRouteAbsentIsFallback(t *testing.T) {
 		require.ErrorAs(t, err, &fb, status)
 		assert.Equal(t, reason, fb.reason, status)
 		assert.False(t, fb.retry, status)
+	}
+}
+
+func TestIssueRateLimitKeepsRetryAfter(t *testing.T) {
+	for header, want := range map[string]time.Duration{"30": 30 * time.Second, "": 0, "soon": 0, "-5": 0} {
+		s := newIssueServerFunc(t, func(*http.Request) (int, any) {
+			return http.StatusTooManyRequests, map[string]string{"reason": "rate_limited", "message": "Too many credentials"}
+		})
+		s.headers = map[string]string{"Retry-After": header}
+
+		_, err := issueWith(t, s, serverDate, shellIssue())
+
+		var fb *fallbackError
+		require.ErrorAs(t, err, &fb, header)
+		assert.Equal(t, reasonRateLimited, fb.reason, header)
+		assert.Equal(t, want, fb.retryAfter, header)
 	}
 }
 
