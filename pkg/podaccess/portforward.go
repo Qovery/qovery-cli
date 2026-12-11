@@ -135,7 +135,12 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 // upgrade request carries a deadline, which bounds the websocket handshake, and the SPDY fallback dials through
 // sockets: at the timeout they are closed, which ends a stalled SPDY upgrade, and the dial is waited for.
 func dialPortForward(cred *credential, timeout time.Duration) (streamhttp.Connection, error) {
+	return dialPortForwardVia(cred, timeout, apiProxy)
+}
+
+func dialPortForwardVia(cred *credential, timeout time.Duration, proxy func(*http.Request) (*url.URL, error)) (streamhttp.Connection, error) {
 	cfg := restConfig(cred)
+	cfg.Proxy = proxy
 	cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper { return deadlineTransport{rt: rt, timeout: timeout} }
 	core, err := corev1client.NewForConfig(cfg)
 	if err != nil {
@@ -146,7 +151,7 @@ func dialPortForward(cred *credential, timeout time.Duration) (streamhttp.Connec
 	if err != nil {
 		return nil, err
 	}
-	opened := &sockets{stop: make(chan struct{})}
+	opened := &sockets{proxy: proxy, stop: make(chan struct{})}
 	spdyDialer, err := newSPDYDialer(cfg, forwardURL, opened)
 	if err != nil {
 		return nil, err
@@ -181,6 +186,10 @@ func newSPDYDialer(cfg *rest.Config, forwardURL *url.URL, opened *sockets) (stre
 	if err != nil {
 		return nil, err
 	}
+	// client-go's SPDY dial would skip TLS verification without one.
+	if tlsConfig == nil {
+		return nil, &fallbackError{reason: reasonInvalidResponse}
+	}
 	upgrade, err := streamspdy.NewRoundTripperWithConfig(streamspdy.RoundTripperConfig{
 		PingPeriod:       5 * time.Second,
 		UpgradeTransport: &http.Transport{TLSClientConfig: tlsConfig, DialContext: opened.dial},
@@ -199,6 +208,7 @@ func newSPDYDialer(cfg *rest.Config, forwardURL *url.URL, opened *sockets) (stre
 
 // sockets opens the SPDY dial's connections, through the proxy client-go would use, and closes them on stop.
 type sockets struct {
+	proxy  func(*http.Request) (*url.URL, error)
 	mu     sync.Mutex
 	conns  []net.Conn
 	stop   chan struct{}
@@ -215,11 +225,11 @@ func (s *sockets) dial(ctx context.Context, _, address string) (net.Conn, error)
 		case <-ctx.Done():
 		}
 	}()
-	proxyURL, err := apiProxy(&http.Request{URL: &url.URL{Scheme: "https", Host: address}})
+	proxyURL, err := s.proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: address}})
 	var conn net.Conn
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, errInvalidProxy
 	case proxyURL != nil:
 		conn, err = dialProxy(ctx, proxyURL, address)
 	default:

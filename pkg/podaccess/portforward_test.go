@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -548,6 +549,45 @@ func spdyEchoServer(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestDialPortForwardGoesThroughTheProxy(t *testing.T) {
+	apiServer := spdyEchoServer(t)
+	proxy, tunnels := connectProxy(t, 0)
+	proxyURL, _ := url.Parse(proxy.URL)
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	streamConn, err := dialPortForwardVia(cred, time.Second, http.ProxyURL(proxyURL))
+
+	require.NoError(t, err)
+	defer func() { _ = streamConn.Close() }()
+	address := apiServer.Listener.Addr().String()
+	assert.Equal(t, []string{address, address}, *tunnels, "the refused websocket upgrade, then the SPDY one")
+	headers := http.Header{}
+	headers.Set("streamType", "data")
+	stream, err := streamConn.CreateStream(headers)
+	require.NoError(t, err)
+	_, err = stream.Write([]byte("ping"))
+	require.NoError(t, err)
+	got := make([]byte, 4)
+	_, err = io.ReadFull(stream, got)
+	require.NoError(t, err)
+	assert.Equal(t, "ping", string(got))
+}
+
+func TestDialPortForwardRefusesACredentialWithoutCA(t *testing.T) {
+	requests := 0
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer apiServer.Close()
+	cred := &credential{token: testToken, APIServerURL: apiServer.URL, Namespace: "z-env", PodName: "app-0"}
+
+	_, err := dialPortForward(cred, time.Second)
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonInvalidResponse, fb.reason)
+	assert.Zero(t, requests)
 }
 
 func TestDialDeadlineNeverCutsAnOpenStream(t *testing.T) {
