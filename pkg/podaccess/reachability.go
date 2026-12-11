@@ -52,8 +52,8 @@ func (r *reachability) lookup(clusterID string) (string, bool) {
 	if err != nil || json.Unmarshal(data, &entry) != nil || entry.Reason == "" {
 		return "", false
 	}
+	// An expired file stays for remember to replace: removing it could delete the fresh one another CLI just wrote.
 	if !r.now().Before(entry.Until) {
-		_ = os.Remove(path)
 		return "", false
 	}
 	return entry.Reason, true
