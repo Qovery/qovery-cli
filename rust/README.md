@@ -172,4 +172,4 @@ download is not a 200 (the Rust archives are attached a few minutes after GoRele
 help, but always uses the relay, without asking the API for a credential, and prints `Direct access unavailable
 (not_in_this_build): using the Qovery relay.` With `--ephemeral`, both CLIs use the relay and print the reason
 `ephemeral` instead. Drift until it is ported. The `shell ws direct` cases of `shell_ws.json` run both: the mock
-refuses Go's credential request with the reason Rust prints, and only that request is ignored.
+refuses Go's credential request with the reason Rust prints, and only that request is skipped (`skip_requests`).

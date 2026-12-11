@@ -685,10 +685,10 @@
      }
     }
    ],
-   "ignore": [
-    "requests"
+   "skip_requests": [
+    "POST /service/app-1/podAccessCredential"
    ],
-   "note": "drift listed in rust/README.md: Go asks q-core for a pod access credential first (POST /service/app-1/podAccessCredential), the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then run the same relay session."
+   "note": "drift listed in rust/README.md: Go asks q-core for a pod access credential first, the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then run the same relay session; every other request is compared."
   },
   {
    "name": "shell ws direct ephemeral",
