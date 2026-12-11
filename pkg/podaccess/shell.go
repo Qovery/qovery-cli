@@ -74,7 +74,8 @@ type shellSession struct {
 }
 
 // ExecShellDirect opens the shell through the cluster's Kubernetes API, and runs relay when it can't. relay reads the
-// user's input from stdin when it is not nil: what the direct path read from the terminal and didn't send.
+// user's input from stdin when it is not nil: what the direct path read from the terminal and didn't send. The CLI
+// exits with the remote command's exit code, or 1 on a refusal or a command that failed; after relay, as relay does.
 func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 	notice := &notifier{w: os.Stderr}
 	if req.EphemeralMode != "" {
@@ -106,46 +107,52 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 		exec:         execInPod,
 		jitter:       rand.Float64,
 	}
-	session.runOrRelay(ctx, relay)
+	if code := session.runOrRelay(ctx, relay); code != 0 {
+		os.Exit(code)
+	}
 }
 
-func (s *shellSession) runOrRelay(ctx context.Context, relay func(stdin io.Reader)) {
-	fallback := s.run(ctx)
+// runOrRelay returns the exit code of the direct session, or 0 once relay ran.
+func (s *shellSession) runOrRelay(ctx context.Context, relay func(stdin io.Reader)) int {
+	fallback, code := s.run(ctx)
 	s.closeConsole()
 	if fallback != nil {
 		s.notice.fallback(fallback)
 		relay(s.relayInput())
 	}
+	return code
 }
 
-// run returns the reason to use the relay, or nil once the shell is over.
-func (s *shellSession) run(ctx context.Context) *fallbackError {
+// run returns the reason to use the relay, or nil and the exit code once the shell is over.
+func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 	failures, waits := 0, 0
 	for {
 		a := s.connectOnce(ctx)
 		var exitErr utilexec.ExitError
 		switch {
 		case ctx.Err() != nil:
-			return nil
+			return nil, 0
 		case a.expired && a.upgraded && !a.tty:
 			s.notice.say("Direct access credential expired: the command was stopped and is not run again.")
-			return nil
+			return nil, 1
 		case a.expired:
 			s.notice.say("Direct access credential expired: reconnecting with a new one.")
 			failures, waits = 0, 0
 			continue
-		case a.err == nil, errors.As(a.err, &exitErr):
-			return nil
+		case a.err == nil:
+			return nil, 0
+		case errors.As(a.err, &exitErr):
+			return nil, exitErr.ExitStatus()
 		case errors.Is(a.err, errRefused):
 			s.notice.say("Shell connection rejected: check your permissions or run 'qovery auth'")
-			return nil
+			return nil, 1
 		case a.upgraded && commandFailed(a.err):
 			s.notice.say("Direct shell failed: %s", printable(shorten(a.err.Error())))
-			return nil
+			return nil, 1
 		case a.upgraded && !a.tty:
 			s.notice.say("Direct shell connection lost: the command is not run again.")
 			s.notice.say("%s", printable(shorten(a.err.Error())))
-			return nil
+			return nil, 1
 		case a.stable:
 			failures, waits = 0, 0
 			s.notice.say("Direct shell connection lost: reconnecting.")
@@ -153,12 +160,12 @@ func (s *shellSession) run(ctx context.Context) *fallbackError {
 			fallback := asFallback(a.err)
 			failures++
 			if !fallback.retry || failures >= maxDirectFailures {
-				return fallback
+				return fallback, 0
 			}
 			s.notice.failed(fallback, "retrying")
 		}
 		if !s.clock.sleep(ctx, backoff(waits, s.jitter())) {
-			return nil
+			return nil, 0
 		}
 		waits++
 	}

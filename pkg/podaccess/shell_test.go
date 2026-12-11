@@ -83,6 +83,7 @@ type shellHarness struct {
 	// relayStdin is what the relay was given to read.
 	relayStdin io.Reader
 	closed     bool
+	exitCode   int
 	session    *shellSession
 }
 
@@ -130,7 +131,7 @@ func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHa
 }
 
 func (h *shellHarness) run() {
-	h.session.runOrRelay(context.Background(), func(stdin io.Reader) {
+	h.exitCode = h.session.runOrRelay(context.Background(), func(stdin io.Reader) {
 		h.relays++
 		h.relayStdin = stdin
 	})
@@ -204,6 +205,30 @@ func TestDirectShellRemoteExitEndsRun(t *testing.T) {
 	assert.Equal(t, 1, h.issues)
 	assert.Zero(t, h.relays)
 	assert.Empty(t, h.out.String())
+	assert.Equal(t, 2, h.exitCode, "the remote command's exit code")
+}
+
+func TestDirectShellExitCodes(t *testing.T) {
+	cases := map[string]struct {
+		issue func(int) error
+		exec  func(*shellHarness, context.Context, int, streams) error
+		code  int
+	}{
+		"remote success": {noIssueError, func(*shellHarness, context.Context, int, streams) error { return nil }, 0},
+		"refusal":        {func(int) error { return errRefused }, nil, 1},
+		"command failed": {noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+			st.upgraded()
+			return errors.New("command not found")
+		}, 1},
+		"fell back to the relay": {func(int) error { return &fallbackError{reason: "flag_off"} }, nil, 0},
+	}
+	for name, c := range cases {
+		h := newShellHarness(t, c.issue, c.exec)
+
+		h.run()
+
+		assert.Equal(t, c.code, h.exitCode, name)
+	}
 }
 
 func TestDirectShellBackoffSequence(t *testing.T) {
@@ -387,6 +412,7 @@ func TestDirectShellNeverRunsACommandTwice(t *testing.T) {
 		assert.Equal(t, 1, h.issues, name)
 		assert.Zero(t, h.relays, name)
 		assert.Equal(t, want[name], h.out.String(), name)
+		assert.Equal(t, 1, h.exitCode, name)
 	}
 }
 
