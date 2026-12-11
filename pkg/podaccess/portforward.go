@@ -31,6 +31,8 @@ const (
 	dialTimeout = 10 * time.Second
 	// A new connection gets a new credential once the shared one has less than this left, so it runs at least that.
 	renewMargin = 10 * time.Minute
+	// The longest q-core's Retry-After keeps new connections on the relay.
+	maxRateLimitWait = time.Minute
 )
 
 type forwarder struct {
@@ -42,6 +44,8 @@ type forwarder struct {
 	shared   sharedCredential
 	failures atomic.Int32
 	relayAll atomic.Bool
+	// relayUntil is when q-core's rate limit lets new connections try direct again, in Unix nanoseconds.
+	relayUntil atomic.Int64
 }
 
 // ForwardPortDirect forwards each local connection through the cluster's Kubernetes API, with one credential shared
@@ -71,7 +75,7 @@ func ForwardPortDirect(req *pkg.PortForwardRequest, relay func(net.Conn)) {
 }
 
 func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
-	if f.relayAll.Load() {
+	if f.relayAll.Load() || f.clock.now().UnixNano() < f.relayUntil.Load() {
 		f.relay(conn)
 		return
 	}
@@ -118,7 +122,7 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 }
 
 // fallBack hands one connection to the relay, and every next one after 3 failures in a row or a lasting reason.
-// rate_limited is neither: q-core's limit frees up within a minute, so the next connections try direct again. own is
+// rate_limited is neither: new connections use the relay until q-core's Retry-After, then try direct again. own is
 // false for a connection that shared another one's failed issue: that one already counted and reported it.
 func (f *forwarder) fallBack(conn net.Conn, err error, own bool) {
 	if errors.Is(err, errRefused) {
@@ -129,6 +133,10 @@ func (f *forwarder) fallBack(conn net.Conn, err error, own bool) {
 	fallback := asFallback(err)
 	switch {
 	case !own:
+	case fallback.reason == reasonRateLimited && fallback.retryAfter > 0:
+		wait := min(fallback.retryAfter, maxRateLimitWait)
+		f.relayUntil.Store(f.clock.now().Add(wait).UnixNano())
+		f.notice.failed(fallback, fmt.Sprintf("using the Qovery relay for new connections for %s", wait))
 	case fallback.reason == reasonRateLimited:
 		f.notice.failed(fallback, "using the Qovery relay for this connection")
 	case !fallback.retry || f.failures.Add(1) >= maxDirectFailures:

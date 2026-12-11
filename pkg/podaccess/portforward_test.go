@@ -358,6 +358,49 @@ func TestDirectForwardRateLimitedUsesRelayPerConnection(t *testing.T) {
 	assert.Equal(t, strings.Repeat("Direct access failed (rate_limited): using the Qovery relay for this connection.\n", 4), h.out.String())
 }
 
+func TestDirectForwardRateLimitWaitsRetryAfter(t *testing.T) {
+	h := newForwardHarness(t, func(n int) error {
+		if n == 1 {
+			return &fallbackError{reason: reasonRateLimited, retryAfter: 30 * time.Second}
+		}
+		return nil
+	})
+	connect := func() {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	connect()
+	h.clock.advance(29 * time.Second)
+	connect()
+	h.clock.advance(time.Second)
+	connect()
+
+	assert.Equal(t, 2, h.issues, "no q-core call until Retry-After")
+	assert.Len(t, h.relayed, 2)
+	assert.Equal(t, "Direct access failed (rate_limited): using the Qovery relay for new connections for 30s.\n", h.out.String())
+}
+
+func TestDirectForwardRateLimitWaitIsBounded(t *testing.T) {
+	h := newForwardHarness(t, func(n int) error {
+		if n == 1 {
+			return &fallbackError{reason: reasonRateLimited, retryAfter: time.Hour}
+		}
+		return nil
+	})
+
+	for _, wait := range []time.Duration{0, maxRateLimitWait} {
+		h.clock.advance(wait)
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 2, h.issues)
+	assert.Contains(t, h.out.String(), "for new connections for 1m0s.")
+}
+
 func TestDirectForwardRateLimitIsNotAFailure(t *testing.T) {
 	reasons := []error{
 		&fallbackError{reason: "agent_error", retry: true},
