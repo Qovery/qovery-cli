@@ -136,10 +136,8 @@ func TestIssueKeepsUnknownConflictReason(t *testing.T) {
 
 func TestIssueRouteAbsentIsFallback(t *testing.T) {
 	for status, reason := range map[int]string{
-		http.StatusNotFound:            reasonRouteAbsent,
-		http.StatusTooManyRequests:     reasonRateLimited,
-		http.StatusBadRequest:          reasonIssueFailed,
-		http.StatusInternalServerError: reasonIssueFailed,
+		http.StatusNotFound:        reasonRouteAbsent,
+		http.StatusTooManyRequests: reasonRateLimited,
 	} {
 		s := newIssueServer(t, status, map[string]string{"reason": "rate_limited", "message": "m"})
 
@@ -148,17 +146,35 @@ func TestIssueRouteAbsentIsFallback(t *testing.T) {
 		var fb *fallbackError
 		require.ErrorAs(t, err, &fb, status)
 		assert.Equal(t, reason, fb.reason, status)
-		assert.Equal(t, status >= 500, fb.retry, status)
+		assert.False(t, fb.retry, status)
 	}
 }
 
-func TestIssueForbiddenIsNotFallback(t *testing.T) {
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
-		s := newIssueServer(t, status, map[string]string{})
+func TestIssueErrorShowsQCoreStatusAndDetail(t *testing.T) {
+	cases := []struct {
+		status  int
+		body    any
+		reason  string
+		message string
+		retry   bool
+	}{
+		{http.StatusBadRequest, map[string]string{"detail": "Invalid pod access credential request"}, reasonIssueFailed, "q-core answered 400 Bad Request: Invalid pod access credential request", false},
+		{http.StatusInternalServerError, map[string]string{"detail": "Audit failed"}, reasonIssueFailed, "q-core answered 500 Internal Server Error: Audit failed", true},
+		{http.StatusBadGateway, nil, reasonIssueFailed, "q-core answered 502 Bad Gateway", true},
+		{http.StatusUnauthorized, nil, reasonUnauthorized, "q-core answered 401 Unauthorized", false},
+		{http.StatusForbidden, nil, reasonForbidden, "q-core answered 403 Forbidden", false},
+		{http.StatusBadRequest, map[string]string{"message": strings.Repeat("x", 400)}, reasonIssueFailed, "q-core answered 400 Bad Request: " + strings.Repeat("x", maxAnswer-len("q-core answered 400 Bad Request: ")) + "...", false},
+	}
+	for _, c := range cases {
+		s := newIssueServer(t, c.status, c.body)
 
 		_, err := issueWith(t, s, serverDate, shellIssue())
 
-		assert.ErrorIs(t, err, errRefused, status)
+		var fb *fallbackError
+		require.ErrorAs(t, err, &fb, c.status)
+		assert.Equal(t, c.reason, fb.reason, c.status)
+		assert.Equal(t, c.message, fb.message, c.status)
+		assert.Equal(t, c.retry, fb.retry, c.status)
 	}
 }
 
@@ -182,7 +198,9 @@ func TestIssueTakesAFreshTokenForEachIssue(t *testing.T) {
 	_, first := issue(context.Background(), shellIssue())
 	_, second := issue(context.Background(), shellIssue())
 
-	assert.ErrorIs(t, first, errRefused)
+	var fb *fallbackError
+	require.ErrorAs(t, first, &fb)
+	assert.Equal(t, reasonUnauthorized, fb.reason)
 	assert.NoError(t, second)
 	assert.Equal(t, []string{"Token expired", "Token refreshed"}, s.auth)
 }

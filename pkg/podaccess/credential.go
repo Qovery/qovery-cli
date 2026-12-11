@@ -3,9 +3,11 @@
 package podaccess
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 
 const (
 	issueTimeout = 15 * time.Second
+	maxAnswer    = 300
 	// The Date header has a one-second resolution.
 	maxLifetime = time.Hour + 2*time.Second
 )
@@ -98,20 +101,27 @@ func newIssuer(newClient func() (*qovery.APIClient, error), now func() time.Time
 	}
 }
 
+// issueFailure turns a failed issue into a reason to use the relay. 401 and 403 fall back too: q-core's policy filter
+// answers a policy API token that doesn't allow this route with a 401 and no body, as for any token it refuses, and
+// the right check's 403 has no body either. The relay runs the same checks on its own route and gives the answer.
 func issueFailure(res *http.Response, err error) error {
 	if res == nil {
-		return &fallbackError{reason: reasonIssueFailed, retry: true}
+		return &fallbackError{reason: reasonIssueFailed, message: printable(err.Error()), retry: true}
 	}
 	var body qovery.PodAccessCredentialErrorResponse
+	var raw []byte
 	var apiErr *qovery.GenericOpenAPIError
 	if errors.As(err, &apiErr) {
 		body, _ = apiErr.Model().(qovery.PodAccessCredentialErrorResponse)
+		raw = apiErr.Body()
 	}
 	switch {
 	case res.StatusCode < http.StatusMultipleChoices:
 		return &fallbackError{reason: reasonInvalidResponse}
-	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return errRefused
+	case res.StatusCode == http.StatusUnauthorized:
+		return &fallbackError{reason: reasonUnauthorized, message: qcoreAnswer(res, raw)}
+	case res.StatusCode == http.StatusForbidden:
+		return &fallbackError{reason: reasonForbidden, message: qcoreAnswer(res, raw)}
 	case res.StatusCode == http.StatusNotFound:
 		return &fallbackError{reason: reasonRouteAbsent}
 	case res.StatusCode == http.StatusTooManyRequests:
@@ -120,7 +130,24 @@ func issueFailure(res *http.Response, err error) error {
 		retry := body.Reason == "agent_timeout" || body.Reason == "agent_error"
 		return &fallbackError{reason: body.Reason, message: body.Message, retry: retry}
 	}
-	return &fallbackError{reason: reasonIssueFailed, retry: res.StatusCode >= http.StatusInternalServerError}
+	return &fallbackError{reason: reasonIssueFailed, message: qcoreAnswer(res, raw), retry: res.StatusCode >= http.StatusInternalServerError}
+}
+
+// qcoreAnswer is the status of a q-core error with the detail of its body, a ProblemDetail or a {message}.
+func qcoreAnswer(res *http.Response, body []byte) string {
+	var problem struct {
+		Detail  string `json:"detail"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &problem)
+	answer := "q-core answered " + res.Status
+	if detail := cmp.Or(problem.Detail, problem.Message); detail != "" {
+		answer += ": " + detail
+	}
+	if runes := []rune(answer); len(runes) > maxAnswer {
+		answer = string(runes[:maxAnswer]) + "..."
+	}
+	return answer
 }
 
 func newCredential(res *qovery.PodAccessCredentialResponse, httpRes *http.Response, sent, received time.Time) (*credential, error) {

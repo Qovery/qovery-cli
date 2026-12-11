@@ -18,9 +18,11 @@ const (
 	reasonAPIUnreachable  = "api_unreachable"
 	reasonTLSUntrusted    = "tls_untrusted"
 	reasonProxyFailed     = "proxy_failed"
+	reasonUnauthorized    = "unauthorized"
+	reasonForbidden       = "forbidden"
 )
 
-// errRefused is a 401 or 403 from q-core: the relay refuses too, so there is no fallback.
+// errRefused is a signed-out user: the relay can't sign in either, so there is no fallback.
 var errRefused = errors.New("pod access refused")
 
 // fallbackError is a failure of the direct path that sends the user to the Qovery relay.
