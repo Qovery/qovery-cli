@@ -49,7 +49,11 @@ func (r *reachability) lookup(clusterID string) (string, bool) {
 	}
 	var entry unreachable
 	data, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(data, &entry) != nil || entry.Reason == "" || !r.now().Before(entry.Until) {
+	if err != nil || json.Unmarshal(data, &entry) != nil || entry.Reason == "" {
+		return "", false
+	}
+	if !r.now().Before(entry.Until) {
+		_ = os.Remove(path)
 		return "", false
 	}
 	return entry.Reason, true

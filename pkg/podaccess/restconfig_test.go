@@ -117,11 +117,29 @@ func TestProbeProxyFailureIsNotAboutTheCluster(t *testing.T) {
 		var fb *fallbackError
 		require.ErrorAs(t, err, &fb, name)
 		assert.Equal(t, reasonProxyFailed, fb.reason, name)
+		if name == "socks5" {
+			assert.Equal(t, "the CLI can't use a socks5 proxy", fb.message)
+		}
 	}
 	err := probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), http.ProxyURL(refusing))
 	var fb *fallbackError
 	require.ErrorAs(t, err, &fb)
 	assert.Contains(t, fb.message, "407")
+}
+
+func TestProbeNeverPrintsTheProxyCredentials(t *testing.T) {
+	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer apiServer.Close()
+	invalid := func(*http.Request) (*url.URL, error) {
+		return nil, errors.New(`invalid proxy address "http://user:s3cret@proxy host:3128": parse error`)
+	}
+
+	err := probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), invalid)
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonProxyFailed, fb.reason)
+	assert.Equal(t, "invalid HTTPS_PROXY", fb.message)
 }
 
 func TestProbeTimesOutAtDialBudget(t *testing.T) {

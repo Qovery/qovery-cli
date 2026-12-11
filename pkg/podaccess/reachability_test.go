@@ -40,6 +40,8 @@ func TestReachabilityExpiredEntryIgnored(t *testing.T) {
 	_, ok := cache.lookup("cluster-1")
 
 	assert.False(t, ok)
+	_, err := os.Stat(filepath.Join(cache.dir, "cluster-1.json"))
+	assert.True(t, os.IsNotExist(err), "the expired entry's file is removed")
 }
 
 func TestReachabilityFileHoldsNoSecret(t *testing.T) {

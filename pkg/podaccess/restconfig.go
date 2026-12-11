@@ -34,6 +34,9 @@ func restConfig(c *credential) *rest.Config {
 // apiProxy is the proxy rule of client-go's websocket dialer: the environment's proxy, with CIDRs in NO_PROXY.
 var apiProxy = utilnet.NewProxierWithNoProxyCIDR(http.ProxyFromEnvironment)
 
+// errInvalidProxy stands for the proxy rule's own error, which quotes the proxy URL, credentials included.
+var errInvalidProxy = errors.New("invalid HTTPS_PROXY")
+
 func probe(ctx context.Context, c *credential) error {
 	return probeThrough(ctx, c, apiProxy)
 }
@@ -49,7 +52,7 @@ func probeThrough(ctx context.Context, c *credential, proxy func(*http.Request) 
 	address := net.JoinHostPort(apiURL.Hostname(), cmp.Or(apiURL.Port(), "443"))
 	proxyURL, err := proxy(&http.Request{URL: apiURL})
 	if err != nil {
-		return &fallbackError{reason: reasonProxyFailed, message: err.Error()}
+		return &fallbackError{reason: reasonProxyFailed, message: errInvalidProxy.Error()}
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -89,7 +92,7 @@ func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn
 	case "https":
 		conn, err = (&tls.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(proxyURL.Hostname(), cmp.Or(proxyURL.Port(), "443")))
 	default:
-		return nil, fmt.Errorf("the probe can't use a %s proxy", proxyURL.Scheme)
+		return nil, fmt.Errorf("the CLI can't use a %s proxy", proxyURL.Scheme)
 	}
 	if err != nil {
 		return nil, err
