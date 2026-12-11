@@ -655,6 +655,59 @@
    "env": {
     "QOVERY_WS_URL": "http://127.0.0.1:1"
    }
+  },
+  {
+   "name": "shell ws direct falls back",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "basic",
+    "--direct"
+   ],
+   "timeout": 30,
+   "stdin": "ls -l\n",
+   "fixtures": [
+    {
+     "method": "POST",
+     "path": "/service/app-1/podAccessCredential",
+     "status": 409,
+     "body": {
+      "reason": "not_in_this_build",
+      "message": ""
+     }
+    }
+   ],
+   "skip_requests": [
+    "POST /service/app-1/podAccessCredential"
+   ],
+   "note": "drift listed in rust/README.md: Go asks q-core for a pod access credential first, the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then run the same relay session; every other request is compared."
+  },
+  {
+   "name": "shell ws direct ephemeral",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "basic",
+    "--direct",
+    "--ephemeral"
+   ],
+   "timeout": 30
   }
  ]
 }

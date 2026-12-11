@@ -100,6 +100,11 @@ def ws_cases():
     c("shell ws context token", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_CLI_ACCESS_TOKEN": ""}, stdin="id\n")
     c("shell ws connection refused", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "ws://127.0.0.1:1"}, timeout=7)
     c("shell ws malformed url", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "http://127.0.0.1:1"}, timeout=7)
+    c("shell ws direct falls back", FLAGS + ["my-app", "--pod", "basic", "--direct"], stdin="ls -l\n",
+      fixtures=[{"method": "POST", "path": "/service/app-1/podAccessCredential", "status": 409, "body": {"reason": "not_in_this_build", "message": ""}}],
+      skip_requests=["POST /service/app-1/podAccessCredential"],
+      note="drift listed in rust/README.md: Go asks q-core for a pod access credential first, the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then run the same relay session; every other request is compared.")
+    c("shell ws direct ephemeral", FLAGS + ["my-app", "--pod", "basic", "--direct", "--ephemeral"])
     return cases
 
 json.dump({"cases": shell_cases()}, open(os.path.join(PARITY, "scenarios", "shell.json"), "w"), indent=1)

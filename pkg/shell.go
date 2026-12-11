@@ -57,6 +57,11 @@ func (s *ShellRequest) SetTtySize(width uint16, height uint16) {
 }
 
 func ExecShell(req TerminalSize, path string) {
+	ExecShellFrom(req, path, nil)
+}
+
+// ExecShellFrom is ExecShell reading the user's input from input instead of the terminal, when it is not nil.
+func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -101,6 +106,10 @@ func ExecShell(req TerminalSize, path string) {
 
 		stdinReader = currentConsole
 		stdoutWriter = currentConsole
+	}
+
+	if input != nil {
+		stdinReader = input
 	}
 
 	stdIn := make(chan []byte)
