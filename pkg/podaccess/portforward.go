@@ -17,6 +17,7 @@ import (
 
 	"github.com/qovery/qovery-client-go"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
@@ -27,7 +28,11 @@ import (
 	"github.com/qovery/qovery-cli/pkg"
 )
 
-const dialTimeout = 10 * time.Second
+const (
+	dialTimeout = 10 * time.Second
+	// A new connection gets a new credential once the shared one has less than this left.
+	renewMargin = 2 * time.Minute
+)
 
 type forwarder struct {
 	*direct
@@ -35,12 +40,13 @@ type forwarder struct {
 	port     uint16
 	dial     func(cred *credential) (streamhttp.Connection, error)
 	relay    func(net.Conn)
+	shared   sharedCredential
 	failures atomic.Int32
 	relayAll atomic.Bool
 }
 
-// ForwardPortDirect forwards each local connection through the cluster's Kubernetes API with its own credential.
-// relay takes a connection the direct path can't carry.
+// ForwardPortDirect forwards each local connection through the cluster's Kubernetes API, with one credential shared
+// by the listener's connections. relay takes a connection the direct path can't carry.
 func ForwardPortDirect(req *pkg.PortForwardRequest, relay func(net.Conn)) {
 	listener, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", req.LocalPort))
 	if err != nil {
@@ -70,13 +76,16 @@ func (f *forwarder) handle(ctx context.Context, conn net.Conn) {
 		f.relay(conn)
 		return
 	}
-	cred, err := f.issueReachable(ctx, f.req)
+	cred, err := f.shared.get(f.clock.now(), func() (*credential, error) { return f.issueReachable(ctx, f.req) })
 	var streamConn streamhttp.Connection
 	if err == nil {
 		err = f.retryPinDenial(ctx, cred, func() (dialErr error) {
 			streamConn, dialErr = f.dial(cred)
 			return dialErr
 		})
+		if refusedByAPIServer(err) {
+			f.shared.refused(cred)
+		}
 	}
 	if err != nil {
 		f.fallBack(conn, err)
@@ -127,6 +136,69 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 		f.notice.failed(fallback, "using the Qovery relay for this connection")
 	}
 	f.relay(conn)
+}
+
+// sharedCredential is the credential every local connection of a listener uses. A new one is issued for a new
+// connection once it nears its deadline or the API server refused it, by one issue at a time that every connection
+// asking meanwhile shares, its error included. Open connections keep theirs until it expires.
+type sharedCredential struct {
+	mu       sync.Mutex
+	current  *credential
+	inflight *issueCall
+}
+
+type issueCall struct {
+	done chan struct{}
+	cred *credential
+	err  error
+}
+
+func (s *sharedCredential) get(now time.Time, issue func() (*credential, error)) (*credential, error) {
+	s.mu.Lock()
+	if c := s.current; c != nil && now.Before(c.Deadline.Add(-renewMargin)) {
+		s.mu.Unlock()
+		return c, nil
+	}
+	call := s.inflight
+	if call != nil {
+		s.mu.Unlock()
+		<-call.done
+		return call.cred, call.err
+	}
+	call = &issueCall{done: make(chan struct{})}
+	s.inflight = call
+	s.mu.Unlock()
+	call.cred, call.err = issue()
+	s.mu.Lock()
+	s.inflight = nil
+	if call.err == nil {
+		s.current = call.cred
+	}
+	s.mu.Unlock()
+	close(call.done)
+	return call.cred, call.err
+}
+
+func (s *sharedCredential) refused(cred *credential) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == cred {
+		s.current = nil
+	}
+}
+
+// refusedByAPIServer tells a credential the API server won't take: its pin denied past the window, or its token
+// rejected.
+func refusedByAPIServer(err error) bool {
+	var fb *fallbackError
+	if errors.As(err, &fb) {
+		return fb.reason == reasonPinDenied
+	}
+	var upgradeErr *streamhttp.UpgradeFailureError
+	if errors.As(err, &upgradeErr) {
+		err = upgradeErr.Cause
+	}
+	return apierrors.IsUnauthorized(err)
 }
 
 // dialPortForward opens the port-forward connection within timeout. client-go's dialers take no context, so the

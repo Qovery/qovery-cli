@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,12 +83,30 @@ func (c *fakeStreamConn) CloseChan() <-chan bool             { return nil }
 func (c *fakeStreamConn) SetIdleTimeout(time.Duration)       {}
 func (c *fakeStreamConn) RemoveStreams(...streamhttp.Stream) {}
 
+// syncBuffer is the output of connections handled side by side.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type forwardHarness struct {
 	errorMessage string
 	// lifetime is how long each issued credential is valid; zero means one hour.
 	lifetime time.Duration
 	clock    *fakeClock
-	out      bytes.Buffer
+	out      syncBuffer
 	mu       sync.Mutex
 	issues   int
 	conns    []*fakeStreamConn
@@ -178,7 +197,7 @@ func TestDirectForwardStreamHeaders(t *testing.T) {
 	assert.Equal(t, http.Header{"Streamtype": {"data"}, "Port": {"8080"}, "Requestid": {"0"}}, h.conns[0].headers[1])
 }
 
-func TestDirectForwardNewCredentialPerConnection(t *testing.T) {
+func TestDirectForwardSharesOneCredential(t *testing.T) {
 	h := newForwardHarness(t, noForwardIssueError)
 
 	for range 2 {
@@ -187,11 +206,77 @@ func TestDirectForwardNewCredentialPerConnection(t *testing.T) {
 		<-done
 	}
 
-	assert.Equal(t, 2, h.issues)
+	assert.Equal(t, 1, h.issues)
 	require.Len(t, h.conns, 2)
 	assert.Equal(t, "token-1", h.conns[0].token)
-	assert.Equal(t, "token-2", h.conns[1].token)
+	assert.Equal(t, "token-1", h.conns[1].token)
 	assert.Empty(t, h.relayed)
+}
+
+func TestDirectForwardRenewsNearExpiry(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	connect := func() {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	connect()
+	h.clock.advance(time.Hour - renewMargin - time.Second)
+	connect()
+	h.clock.advance(time.Second)
+	connect()
+
+	assert.Equal(t, 2, h.issues)
+	require.Len(t, h.conns, 3)
+	assert.Equal(t, []string{"token-1", "token-1", "token-2"}, []string{h.conns[0].token, h.conns[1].token, h.conns[2].token})
+}
+
+func TestDirectForwardRenewsARefusedCredential(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	dial := h.f.dial
+	h.f.dial = func(cred *credential) (streamhttp.Connection, error) {
+		if cred.token == "token-1" {
+			return nil, forbidden()
+		}
+		return dial(cred)
+	}
+
+	for range 2 {
+		client, done := h.connect()
+		_ = client.Close()
+		<-done
+	}
+
+	assert.Equal(t, 2, h.issues)
+	assert.Len(t, h.relayed, 1)
+	require.Len(t, h.conns, 1)
+	assert.Equal(t, "token-2", h.conns[0].token)
+}
+
+func TestDirectForwardConnectionsShareOneIssue(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	release := make(chan struct{})
+	var issues atomic.Int32
+	h.f.issue = func(context.Context, issueRequest) (*credential, error) {
+		issues.Add(1)
+		<-release
+		return nil, &fallbackError{reason: "agent_error", retry: true}
+	}
+	var done []chan struct{}
+	for range 5 {
+		client, finished := h.connect()
+		defer func() { _ = client.Close() }()
+		done = append(done, finished)
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	for _, finished := range done {
+		<-finished
+	}
+
+	assert.Equal(t, int32(1), issues.Load(), "one issue, its error shared by every connection asking meanwhile")
+	assert.Len(t, h.relayed, 5)
 }
 
 func TestDirectForwardFallsBackPerConnection(t *testing.T) {
