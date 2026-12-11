@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	log "github.com/sirupsen/logrus"
+	"net"
 	"os"
 	"os/signal"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qovery/qovery-cli/pkg"
+	"github.com/qovery/qovery-cli/pkg/podaccess"
 	"github.com/qovery/qovery-cli/utils"
 )
 
@@ -65,7 +67,11 @@ var portForwardCmd = &cobra.Command{
 			req := *portForwardRequest
 			req.LocalPort = uint16(localPort)
 			req.Port = uint16(remotePort)
-			go pkg.ExecPortForward(&req)
+			if directFlag {
+				go podaccess.ForwardPortDirect(&req, func(conn net.Conn) { pkg.HandleConnection(conn, &req) })
+			} else {
+				go pkg.ExecPortForward(&req)
+			}
 		}
 
 		done := make(chan os.Signal, 1)
@@ -327,6 +333,7 @@ func init() {
 	portForwardCmd.Flags().StringVarP(&podName, "pod", "", "", "pod name where to forward traffic")
 	portForwardCmd.Flags().StringSliceVarP(&ports, "port", "p", nil, "port that will be forwarded. Can be specified multiple time. Format \"local_port:remote_port\" i.e: 8080:80")
 	_ = portForwardCmd.MarkFlagRequired("port")
+	portForwardCmd.Flags().BoolVar(&directFlag, "direct", false, directFlagUsage)
 
 	rootCmd.AddCommand(portForwardCmd)
 }

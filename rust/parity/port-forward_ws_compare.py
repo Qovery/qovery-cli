@@ -162,7 +162,7 @@ def run_one(binary, scenario, case, ws):
     stdout = compare.normalize(out.text(), home)
     if case.get("sort_stdout"):
         stdout = "\n".join(sorted(stdout.splitlines()))
-    reqs = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
+    reqs = compare.skip_requests(case, [json.loads(l) for l in open(log)] if os.path.exists(log) else [])
     return {
         "exit": str(code),
         "stdout": stdout,
