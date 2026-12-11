@@ -338,6 +338,38 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestDirectShellNeverRunsACommandTwice(t *testing.T) {
+	ended := map[string]func(h *shellHarness, ctx context.Context) error{
+		"lost": func(*shellHarness, context.Context) error {
+			return fmt.Errorf("error reading from error stream: %w", io.ErrUnexpectedEOF)
+		},
+		"expired": func(h *shellHarness, ctx context.Context) error {
+			h.clock.timers[len(h.clock.timers)-1].fire()
+			<-ctx.Done()
+			return nil
+		},
+	}
+	want := map[string]string{
+		"lost":    "Direct shell connection lost: the command is not run again.\nerror reading from error stream: unexpected EOF\n",
+		"expired": "Direct access credential expired: the command was stopped and is not run again.\n",
+	}
+	for name, end := range ended {
+		h := newShellHarness(t, noIssueError, func(h *shellHarness, ctx context.Context, _ int, st streams) error {
+			st.upgraded()
+			return end(h, ctx)
+		})
+		h.session.streams = func(context.Context) (streams, error) {
+			return streams{stdin: strings.NewReader(""), stdout: io.Discard}, nil
+		}
+
+		h.run()
+
+		assert.Equal(t, 1, h.issues, name)
+		assert.Zero(t, h.relays, name)
+		assert.Equal(t, want[name], h.out.String(), name)
+	}
+}
+
 func TestDirectShellRelayAfterThreeFailures(t *testing.T) {
 	h := newShellHarness(t, func(int) error { return &fallbackError{reason: "agent_error", retry: true} }, nil)
 

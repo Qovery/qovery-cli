@@ -51,9 +51,11 @@ type streams struct {
 	upgraded func()
 }
 
-// attempt is how one shell connection ended.
+// attempt is how one shell connection ended. A command run without a terminal (tty false) that was upgraded has run
+// in the pod: it is never run again.
 type attempt struct {
 	upgraded bool
+	tty      bool
 	stable   bool
 	expired  bool
 	err      error
@@ -124,6 +126,9 @@ func (s *shellSession) run(ctx context.Context) *fallbackError {
 		switch {
 		case ctx.Err() != nil:
 			return nil
+		case a.expired && a.upgraded && !a.tty:
+			s.notice.say("Direct access credential expired: the command was stopped and is not run again.")
+			return nil
 		case a.expired:
 			s.notice.say("Direct access credential expired: reconnecting with a new one.")
 			failures, waits = 0, 0
@@ -135,6 +140,10 @@ func (s *shellSession) run(ctx context.Context) *fallbackError {
 			return nil
 		case a.upgraded && commandFailed(a.err):
 			s.notice.say("Direct shell failed: %s", printable(shorten(a.err.Error())))
+			return nil
+		case a.upgraded && !a.tty:
+			s.notice.say("Direct shell connection lost: the command is not run again.")
+			s.notice.say("%s", printable(shorten(a.err.Error())))
 			return nil
 		case a.stable:
 			failures, waits = 0, 0
@@ -162,6 +171,7 @@ func (s *shellSession) connectOnce(ctx context.Context) attempt {
 	}
 	var started time.Time
 	var upgraded atomic.Bool
+	tty := false
 	expired, err := s.untilExpiry(ctx, cred, "this shell", func(ctx context.Context) error {
 		return s.retryPinDenial(ctx, cred, func() error {
 			st, err := s.streams(ctx)
@@ -169,12 +179,12 @@ func (s *shellSession) connectOnce(ctx context.Context) attempt {
 				return err
 			}
 			st.upgraded = func() { upgraded.Store(true) }
-			started = s.clock.now()
+			tty, started = st.tty, s.clock.now()
 			return s.exec(ctx, cred, s.command, st)
 		})
 	})
 	stable := !started.IsZero() && s.clock.now().Sub(started) >= stableConnection
-	return attempt{upgraded: upgraded.Load(), stable: stable, expired: expired, err: err}
+	return attempt{upgraded: upgraded.Load(), tty: tty, stable: stable, expired: expired, err: err}
 }
 
 func execInPod(ctx context.Context, cred *credential, command []string, st streams) error {
