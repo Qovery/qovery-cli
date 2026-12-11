@@ -21,6 +21,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/client-go/transport/spdy"
 	utilexec "k8s.io/client-go/util/exec"
 
 	"github.com/qovery/qovery-cli/pkg"
@@ -198,7 +199,12 @@ func execInPod(ctx context.Context, cred *credential, command []string, st strea
 		VersionedParams(&corev1.PodExecOptions{
 			Container: cred.ContainerName, Command: command, Stdin: true, Stdout: true, Stderr: !st.tty, TTY: st.tty,
 		}, scheme.ParameterCodec).URL()
-	spdyExecutor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, execURL)
+	transport, upgrader, err := spdy.RoundTripperFor(cfg)
+	if err != nil {
+		return err
+	}
+	// A redirect would carry the bearer token to wherever the API server points.
+	spdyExecutor, err := remotecommand.NewSPDYExecutorRejectRedirects(transport, upgrader, http.MethodPost, execURL)
 	if err != nil {
 		return err
 	}

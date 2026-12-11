@@ -322,6 +322,26 @@ func TestDirectShellShowsTheAPIServerError(t *testing.T) {
 	assert.Equal(t, "Direct access failed (stream_failed): retrying.\nunable to upgrade streaming request: pods \"app-0\" not found\n", h.out.String())
 }
 
+func TestExecInPodNeverFollowsARedirect(t *testing.T) {
+	var paths []string
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Header.Get("Upgrade") == "websocket" {
+			http.Error(w, "websocket not served", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	err := execInPod(context.Background(), cred, []string{"sh"}, streams{stdin: strings.NewReader(""), stdout: io.Discard, tty: true})
+
+	assert.Error(t, err)
+	assert.Equal(t, []string{"GET /api/v1/namespaces/z-env/pods/app-0/exec", "POST /api/v1/namespaces/z-env/pods/app-0/exec"}, paths)
+}
+
 func TestUpgradeWatcherSeesOnlyASwitch(t *testing.T) {
 	for status, want := range map[int]bool{http.StatusSwitchingProtocols: true, http.StatusForbidden: false} {
 		upgraded := false
