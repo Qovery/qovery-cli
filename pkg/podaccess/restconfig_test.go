@@ -194,8 +194,12 @@ func TestForbiddenUpgradeNeverFallsBackToSPDY(t *testing.T) {
 	forbidden := &streamhttp.UpgradeFailureError{Cause: apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "app-0", errors.New("not pinned"))}
 	otherUpgrade := &streamhttp.UpgradeFailureError{Cause: errors.New("websocket: bad handshake")}
 
+	unauthorized := &streamhttp.UpgradeFailureError{Cause: apierrors.NewUnauthorized("token rejected")}
+
 	assert.True(t, isForbidden(forbidden))
 	assert.False(t, shouldUseSPDY(forbidden))
+	assert.True(t, isUnauthorized(unauthorized))
+	assert.False(t, shouldUseSPDY(unauthorized))
 	assert.True(t, shouldUseSPDY(otherUpgrade))
 	assert.False(t, shouldUseSPDY(errors.New("connection reset")))
 }

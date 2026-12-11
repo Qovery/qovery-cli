@@ -121,15 +121,24 @@ func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn
 	return conn, nil
 }
 
-// shouldUseSPDY is the websocket-to-SPDY fallback rule of kubectl, except for a 403: SPDY would get it too.
+// shouldUseSPDY is the websocket-to-SPDY fallback rule of kubectl, except for a 401 or a 403: SPDY would get it too,
+// as an untyped error that hides why the credential was refused.
 func shouldUseSPDY(err error) bool {
-	return (streamhttp.IsUpgradeFailure(err) && !isForbidden(err)) || streamhttp.IsHTTPSProxyError(err)
+	return (streamhttp.IsUpgradeFailure(err) && !isForbidden(err) && !isUnauthorized(err)) || streamhttp.IsHTTPSProxyError(err)
 }
 
 func isForbidden(err error) bool {
+	return apierrors.IsForbidden(upgradeCause(err))
+}
+
+func isUnauthorized(err error) bool {
+	return apierrors.IsUnauthorized(upgradeCause(err))
+}
+
+func upgradeCause(err error) error {
 	var upgradeErr *streamhttp.UpgradeFailureError
 	if errors.As(err, &upgradeErr) {
-		err = upgradeErr.Cause
+		return upgradeErr.Cause
 	}
-	return apierrors.IsForbidden(err)
+	return err
 }
