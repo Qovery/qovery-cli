@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/qovery/qovery-client-go"
@@ -24,6 +25,8 @@ import (
 const (
 	issueTimeout = 15 * time.Second
 	maxAnswer    = 300
+	// Bounds Retry-After before it becomes a Duration, which a large value overflows.
+	maxRetryAfterSeconds = 3600
 	// The Date header has a one-second resolution.
 	maxLifetime = time.Hour + 2*time.Second
 )
@@ -107,7 +110,12 @@ func newIssuer(newClient func() (*qovery.APIClient, error), now func() time.Time
 // the right check's 403 has no body either. The relay runs the same checks on its own route and gives the answer.
 func issueFailure(res *http.Response, err error) error {
 	if res == nil {
-		return &fallbackError{reason: reasonIssueFailed, message: printable(err.Error()), retry: true}
+		// The transport's error is never printed: with an unparseable HTTPS_PROXY it quotes the proxy URL, password
+		// included.
+		if strings.Contains(err.Error(), "invalid proxy address") {
+			return &fallbackError{reason: reasonProxyFailed, message: errInvalidProxy.Error()}
+		}
+		return &fallbackError{reason: reasonIssueFailed, retry: true}
 	}
 	var body qovery.PodAccessCredentialErrorResponse
 	var raw []byte
@@ -127,7 +135,8 @@ func issueFailure(res *http.Response, err error) error {
 		return &fallbackError{reason: reasonRouteAbsent}
 	case res.StatusCode == http.StatusTooManyRequests:
 		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-		return &fallbackError{reason: reasonRateLimited, message: body.Message, retryAfter: time.Duration(max(seconds, 0)) * time.Second}
+		seconds = min(max(seconds, 0), maxRetryAfterSeconds)
+		return &fallbackError{reason: reasonRateLimited, message: body.Message, retryAfter: time.Duration(seconds) * time.Second}
 	case res.StatusCode == http.StatusConflict && body.Reason != "":
 		retry := body.Reason == "agent_timeout" || body.Reason == "agent_error"
 		return &fallbackError{reason: body.Reason, message: body.Message, retry: retry}

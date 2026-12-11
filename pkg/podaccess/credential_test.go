@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -156,7 +158,7 @@ func TestIssueRouteAbsentIsFallback(t *testing.T) {
 }
 
 func TestIssueRateLimitKeepsRetryAfter(t *testing.T) {
-	for header, want := range map[string]time.Duration{"30": 30 * time.Second, "": 0, "soon": 0, "-5": 0} {
+	for header, want := range map[string]time.Duration{"30": 30 * time.Second, "": 0, "soon": 0, "-5": 0, "99999999999999": time.Hour} {
 		s := newIssueServerFunc(t, func(*http.Request) (int, any) {
 			return http.StatusTooManyRequests, map[string]string{"reason": "rate_limited", "message": "Too many credentials"}
 		})
@@ -234,6 +236,33 @@ func TestIssueSignedOutIsRefusal(t *testing.T) {
 	_, err := newIssuer(newClient, time.Now)(context.Background(), shellIssue())
 
 	assert.ErrorIs(t, err, errRefused)
+}
+
+func TestIssueNeverPrintsTheProxyPassword(t *testing.T) {
+	proxyErr := fmt.Errorf("invalid proxy address %q: %v", "http://user:s3cret@proxy host:3128", errors.New("invalid character"))
+	conf := qovery.NewConfiguration()
+	conf.HTTPClient = &http.Client{Transport: &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return nil, proxyErr }}}
+	newClient := func() (*qovery.APIClient, error) { return qovery.NewAPIClient(conf), nil }
+
+	_, err := newIssuer(newClient, time.Now)(context.Background(), shellIssue())
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonProxyFailed, fb.reason)
+	assert.Equal(t, "invalid HTTPS_PROXY", fb.message)
+}
+
+func TestIssueTransportErrorIsNotPrinted(t *testing.T) {
+	s := newIssueServer(t, http.StatusCreated, nil)
+	s.srv.Close()
+
+	_, err := issueWith(t, s, serverDate, shellIssue())
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonIssueFailed, fb.reason)
+	assert.Empty(t, fb.message)
+	assert.True(t, fb.retry)
 }
 
 func TestIssueVerboseNeverPrintsToken(t *testing.T) {
