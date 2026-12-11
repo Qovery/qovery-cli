@@ -283,25 +283,36 @@ func TestDirectForwardLastingReasonUsesRelayForEveryConnection(t *testing.T) {
 	assert.Equal(t, "Direct access unavailable (setting_off): using the Qovery relay.\n", h.out.String())
 }
 
-func TestDialWithinTimesOutAsStreamFailed(t *testing.T) {
-	late := newFakeStreamConn("token-1")
-	release := make(chan struct{})
-	dial := func(*credential) (streamhttp.Connection, error) {
-		<-release
-		return late, nil
-	}
+func TestDialPortForwardClosesAStalledSPDYUpgrade(t *testing.T) {
+	closed := make(chan struct{})
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "websocket" {
+			http.Error(w, "websocket not served", http.StatusBadRequest)
+			return
+		}
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, conn)
+		close(closed)
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+	start := time.Now()
 
-	_, err := dialWithin(10*time.Millisecond, &credential{}, dial)
-	close(release)
+	_, err := dialPortForward(cred, 200*time.Millisecond)
 
 	var fb *fallbackError
 	require.ErrorAs(t, err, &fb)
 	assert.Equal(t, reasonStreamFailed, fb.reason)
 	assert.True(t, fb.retry)
+	assert.Less(t, time.Since(start), 2*time.Second)
 	select {
-	case <-late.closed:
+	case <-closed:
 	case <-time.After(time.Second):
-		t.Fatal("the late connection is never closed")
+		t.Fatal("the stalled SPDY connection is never closed")
 	}
 }
 

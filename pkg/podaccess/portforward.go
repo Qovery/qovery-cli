@@ -7,17 +7,21 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/qovery/qovery-client-go"
 	corev1 "k8s.io/api/core/v1"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 	streamhttp "k8s.io/streaming/pkg/httpstream"
+	streamspdy "k8s.io/streaming/pkg/httpstream/spdy"
 
 	"github.com/qovery/qovery-cli/pkg"
 )
@@ -51,12 +55,8 @@ func ForwardPortDirect(req *pkg.PortForwardRequest, relay func(net.Conn)) {
 		direct: newDirect(string(req.ClusterID), &notifier{w: os.Stderr}),
 		req:    issueRequest{ServiceID: string(req.ServiceID), Action: qovery.PODACCESSCREDENTIALACTION_PORT_FORWARD, PodName: req.PodName, DurationSeconds: portForwardSeconds},
 		port:   req.Port,
-		dial: func(cred *credential) (streamhttp.Connection, error) {
-			return dialWithin(dialTimeout, cred, func(cred *credential) (streamhttp.Connection, error) {
-				return dialPortForward(cred, dialTimeout)
-			})
-		},
-		relay: relay,
+		dial:   func(cred *credential) (streamhttp.Connection, error) { return dialPortForward(cred, dialTimeout) },
+		relay:  relay,
 	}
 	for {
 		conn, err := listener.Accept()
@@ -130,34 +130,9 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 	f.relay(conn)
 }
 
-// dialWithin bounds a dial that takes no context. A late connection is closed once it arrives.
-func dialWithin(timeout time.Duration, cred *credential, dial func(*credential) (streamhttp.Connection, error)) (streamhttp.Connection, error) {
-	type dialed struct {
-		conn streamhttp.Connection
-		err  error
-	}
-	result := make(chan dialed, 1)
-	go func() {
-		conn, err := dial(cred)
-		result <- dialed{conn, err}
-	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case r := <-result:
-		return r.conn, r.err
-	case <-timer.C:
-		go func() {
-			if r := <-result; r.conn != nil {
-				_ = r.conn.Close()
-			}
-		}()
-		return nil, &fallbackError{reason: reasonStreamFailed, retry: true}
-	}
-}
-
-// dialPortForward puts a deadline on the upgrade request: client-go's dialers take no context. It bounds the
-// websocket handshake, and the SPDY dial and TLS handshake; SPDY's read of the upgrade answer stays unbounded.
+// dialPortForward opens the port-forward connection within timeout. client-go's dialers take no context, so the
+// upgrade request carries a deadline, which bounds the websocket handshake, and the SPDY fallback dials through
+// sockets: at the timeout they are closed, which ends a stalled SPDY upgrade, and the dial is waited for.
 func dialPortForward(cred *credential, timeout time.Duration) (streamhttp.Connection, error) {
 	cfg := restConfig(cred)
 	cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper { return deadlineTransport{rt: rt, timeout: timeout} }
@@ -170,15 +145,108 @@ func dialPortForward(cred *credential, timeout time.Duration) (streamhttp.Connec
 	if err != nil {
 		return nil, err
 	}
-	transport, upgrader, err := spdy.RoundTripperFor(cfg)
+	opened := &sockets{stop: make(chan struct{})}
+	spdyDialer, err := newSPDYDialer(cfg, forwardURL, opened)
 	if err != nil {
 		return nil, err
 	}
-	// A redirect would carry the bearer token to wherever the API server points.
+	type dialed struct {
+		conn streamhttp.Connection
+		err  error
+	}
+	result := make(chan dialed, 1)
+	go func() {
+		conn, _, err := portforward.NewFallbackDialerForStreaming(tunneling, spdyDialer, shouldUseSPDY).Dial(portforward.PortForwardProtocolV1Name)
+		result <- dialed{conn, err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-result:
+		return r.conn, r.err
+	case <-timer.C:
+		opened.closeAll()
+		if r := <-result; r.conn != nil {
+			_ = r.conn.Close()
+		}
+		return nil, &fallbackError{reason: reasonStreamFailed, message: "the API server didn't open the port-forward in time", retry: true}
+	}
+}
+
+// newSPDYDialer is client-go's SPDY dialer, with its connections opened by sockets and no redirect followed: a
+// redirect would carry the bearer token to wherever the API server points.
+func newSPDYDialer(cfg *rest.Config, forwardURL *url.URL, opened *sockets) (streamhttp.Dialer, error) {
+	tlsConfig, err := rest.TLSConfigFor(cfg)
+	if err != nil {
+		return nil, err
+	}
+	upgrade, err := streamspdy.NewRoundTripperWithConfig(streamspdy.RoundTripperConfig{
+		PingPeriod:       5 * time.Second,
+		UpgradeTransport: &http.Transport{TLSClientConfig: tlsConfig, DialContext: opened.dial},
+	})
+	if err != nil {
+		return nil, err
+	}
+	transport, err := rest.HTTPWrappersForConfig(cfg, upgrade)
+	if err != nil {
+		return nil, err
+	}
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	spdyDialer := spdy.NewDialerForStreaming(upgrader, &http.Client{Transport: transport, CheckRedirect: noRedirect}, http.MethodPost, forwardURL)
-	streamConn, _, err := portforward.NewFallbackDialerForStreaming(tunneling, spdyDialer, shouldUseSPDY).Dial(portforward.PortForwardProtocolV1Name)
-	return streamConn, err
+	client := &http.Client{Transport: transport, CheckRedirect: noRedirect}
+	return spdy.NewDialerForStreaming(spdy.NewUpgraderForStreaming(upgrade), client, http.MethodPost, forwardURL), nil
+}
+
+// sockets opens the SPDY dial's connections, through the proxy client-go would use, and closes them on stop.
+type sockets struct {
+	mu     sync.Mutex
+	conns  []net.Conn
+	stop   chan struct{}
+	closed bool
+}
+
+func (s *sockets) dial(ctx context.Context, _, address string) (net.Conn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	proxyURL, err := apiProxy(&http.Request{URL: &url.URL{Scheme: "https", Host: address}})
+	var conn net.Conn
+	switch {
+	case err != nil:
+		return nil, err
+	case proxyURL != nil:
+		conn, err = dialProxy(ctx, proxyURL, address)
+	default:
+		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	s.conns = append(s.conns, conn)
+	return conn, nil
+}
+
+func (s *sockets) closeAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		close(s.stop)
+	}
+	for _, conn := range s.conns {
+		_ = conn.Close()
+	}
 }
 
 type deadlineTransport struct {
