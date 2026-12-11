@@ -83,7 +83,7 @@ func (c *fakeStreamConn) RemoveStreams(...streamhttp.Stream) {}
 
 type forwardHarness struct {
 	errorMessage string
-	// lifetime is how long each issued credential is valid; zero means 10 minutes.
+	// lifetime is how long each issued credential is valid; zero means one hour.
 	lifetime time.Duration
 	clock    *fakeClock
 	out      bytes.Buffer
@@ -108,12 +108,12 @@ func newForwardHarness(t *testing.T, issue func(n int) error) *forwardHarness {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.issues++
-		assert.Equal(t, int32(600), req.DurationSeconds)
+		assert.Zero(t, req.DurationSeconds, "q-core's default of one hour, as for the shell")
 		if err := issue(h.issues); err != nil {
 			return nil, err
 		}
 		received := d.clock.now()
-		lifetime := 10 * time.Minute
+		lifetime := time.Hour
 		if h.lifetime != 0 {
 			lifetime = h.lifetime
 		}
@@ -121,7 +121,7 @@ func newForwardHarness(t *testing.T, issue func(n int) error) *forwardHarness {
 	}
 	h.f = &forwarder{
 		direct: d,
-		req:    issueRequest{ServiceID: "service-1", DurationSeconds: portForwardSeconds},
+		req:    issueRequest{ServiceID: "service-1"},
 		port:   8080,
 		dial: func(cred *credential) (streamhttp.Connection, error) {
 			h.mu.Lock()
@@ -343,8 +343,8 @@ func TestDirectForwardClosesAtExpiry(t *testing.T) {
 	timers := h.clock.timers
 	h.clock.mu.Unlock()
 	require.Len(t, timers, 2)
-	assert.Equal(t, 5*time.Minute, timers[0].after)
-	assert.Equal(t, 10*time.Minute, timers[1].after)
+	assert.Equal(t, 55*time.Minute, timers[0].after)
+	assert.Equal(t, time.Hour, timers[1].after)
 	timers[0].fire()
 	timers[1].fire()
 	<-done
@@ -352,7 +352,7 @@ func TestDirectForwardClosesAtExpiry(t *testing.T) {
 	_, err := client.Read(make([]byte, 1))
 	assert.Error(t, err, "the local connection is closed")
 	_ = pod.Close()
-	assert.Contains(t, h.out.String(), "Direct access credential expires in 5 minutes: the connection from pipe closes at 10:10:00.\n")
+	assert.Contains(t, h.out.String(), "Direct access credential expires in 5 minutes: the connection from pipe closes at 11:00:00.\n")
 	assert.Contains(t, h.out.String(), "Direct access credential expired: the connection from pipe is closed.\n")
 }
 

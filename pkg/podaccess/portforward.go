@@ -27,11 +27,7 @@ import (
 	"github.com/qovery/qovery-cli/pkg"
 )
 
-const (
-	// The server's minimum: short credentials keep the pins of an environment under its cap.
-	portForwardSeconds = 600
-	dialTimeout        = 10 * time.Second
-)
+const dialTimeout = 10 * time.Second
 
 type forwarder struct {
 	*direct
@@ -54,7 +50,7 @@ func ForwardPortDirect(req *pkg.PortForwardRequest, relay func(net.Conn)) {
 	fmt.Printf("Listening on %s => %d\n", listener.Addr().String(), req.Port)
 	f := &forwarder{
 		direct: newDirect(string(req.ClusterID), &notifier{w: os.Stderr}),
-		req:    issueRequest{ServiceID: string(req.ServiceID), Action: qovery.PODACCESSCREDENTIALACTION_PORT_FORWARD, PodName: req.PodName, DurationSeconds: portForwardSeconds},
+		req:    issueRequest{ServiceID: string(req.ServiceID), Action: qovery.PODACCESSCREDENTIALACTION_PORT_FORWARD, PodName: req.PodName},
 		port:   req.Port,
 		dial:   func(cred *credential) (streamhttp.Connection, error) { return dialPortForward(cred, dialTimeout) },
 		relay:  relay,
