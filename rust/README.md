@@ -172,5 +172,5 @@ download is not a 200 (the Rust archives are attached a few minutes after GoRele
 Go. Here they have the same flag and help, but always use the relay, without asking the API for a credential, and
 print `Direct access unavailable (not_in_this_build): using the Qovery relay.` once per command. With
 `shell --ephemeral`, both CLIs use the relay and print the reason `ephemeral` instead. Drift until they are ported.
-The `shell ws direct` cases of `shell_ws.json` run both: the mock refuses Go's credential request with the reason Rust
-prints, and only that request is skipped (`skip_requests`).
+The `shell ws direct` cases of `shell_ws.json` and `port-forward ws direct falls back` run both: the mock refuses Go's
+credential request with the reason Rust prints, and only that request is skipped (`skip_requests`).
