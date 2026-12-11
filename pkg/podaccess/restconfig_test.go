@@ -142,6 +142,39 @@ func TestProbeNeverPrintsTheProxyCredentials(t *testing.T) {
 	assert.Equal(t, "invalid HTTPS_PROXY", fb.message)
 }
 
+func TestProbePastTheTunnelIsAboutTheCluster(t *testing.T) {
+	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer apiServer.Close()
+	notTLS, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = notTLS.Close() }()
+	go func() {
+		for {
+			conn, err := notTLS.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	proxy, _ := connectProxy(t, 0)
+	proxyURL, _ := url.Parse(proxy.URL)
+	cases := map[string]struct {
+		cred   *credential
+		reason string
+	}{
+		"untrusted": {&credential{APIServerURL: apiServer.URL, caData: otherCA(t)}, reasonTLSUntrusted},
+		"no TLS":    {credentialFor(t, "https://"+notTLS.Addr().String(), apiServer), reasonAPIUnreachable},
+	}
+	for name, c := range cases {
+		err := probeThrough(context.Background(), c.cred, http.ProxyURL(proxyURL))
+
+		var fb *fallbackError
+		require.ErrorAs(t, err, &fb, name)
+		assert.Equal(t, c.reason, fb.reason, name)
+	}
+}
+
 func TestProbeTimesOutAtDialBudget(t *testing.T) {
 	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
 	defer apiServer.Close()

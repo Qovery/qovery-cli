@@ -42,8 +42,8 @@ func probe(ctx context.Context, c *credential) error {
 }
 
 // probeThrough opens one TLS connection to the API server, through the proxy client-go would use, trusting only the
-// credential's CA. A cancelled ctx returns its error, and a failure of the proxy is proxy_failed: neither says
-// anything about the cluster, so neither is cached.
+// credential's CA. A cancelled ctx returns its error, and a failure to set up the proxy's tunnel is proxy_failed:
+// neither says anything about the cluster, so neither is cached. Past the tunnel, failures are the cluster's.
 func probeThrough(ctx context.Context, c *credential, proxy func(*http.Request) (*url.URL, error)) error {
 	apiURL, err := url.Parse(c.APIServerURL)
 	if err != nil {
@@ -59,6 +59,9 @@ func probeThrough(ctx context.Context, c *credential, proxy func(*http.Request) 
 	var conn net.Conn
 	if proxyURL != nil {
 		conn, err = dialProxy(dialCtx, proxyURL, address)
+		if err != nil && ctx.Err() == nil {
+			return &fallbackError{reason: reasonProxyFailed, message: printable(err.Error())}
+		}
 	} else {
 		conn, err = (&net.Dialer{}).DialContext(dialCtx, "tcp", address)
 	}
@@ -76,8 +79,6 @@ func probeThrough(ctx context.Context, c *credential, proxy func(*http.Request) 
 		return ctx.Err()
 	case errors.As(err, &verifyErr):
 		return &fallbackError{reason: reasonTLSUntrusted}
-	case proxyURL != nil:
-		return &fallbackError{reason: reasonProxyFailed, message: printable(err.Error())}
 	}
 	return &fallbackError{reason: reasonAPIUnreachable}
 }
@@ -111,7 +112,8 @@ func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), connect)
 	if err == nil && res.StatusCode != http.StatusOK {
-		err = fmt.Errorf("the proxy answered %s", res.Status)
+		// The status code only: a reason phrase can echo what the proxy was sent.
+		err = fmt.Errorf("the proxy answered %d", res.StatusCode)
 	}
 	if err != nil {
 		_ = conn.Close()
