@@ -3,9 +3,13 @@ package podaccess
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
+	"net/http"
 	"sync/atomic"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/qovery/qovery-client-go"
 
 	"github.com/qovery/qovery-cli/utils"
@@ -49,13 +53,52 @@ func (f *fallbackError) cachedPerCluster() bool {
 	return f.reason == reasonAPIUnreachable || f.reason == reasonTLSUntrusted
 }
 
-// asFallback reads an error of the connection to the pod as a reason to retry, then to use the relay.
+// asFallback reads an error of the connection to the pod as a reason to retry, then to use the relay, with the API
+// server's own text.
 func asFallback(err error) *fallbackError {
 	var fb *fallbackError
 	if errors.As(err, &fb) {
 		return fb
 	}
-	return &fallbackError{reason: reasonStreamFailed, retry: true}
+	return &fallbackError{reason: reasonStreamFailed, message: shorten(err.Error()), retry: true}
+}
+
+// failed reports a failure of the direct path that is retried or handed to the relay, with its detail.
+func (n *notifier) failed(f *fallbackError, then string) {
+	n.say("Direct access failed (%s): %s.", printable(f.reason), then)
+	if f.message != "" {
+		n.say("%s", printable(f.message))
+	}
+}
+
+func shorten(text string) string {
+	if runes := []rune(text); len(runes) > maxAnswer {
+		return string(runes[:maxAnswer]) + "..."
+	}
+	return text
+}
+
+// commandFailed tells what the pod's exec reported on its error stream, a command not found for one, from a lost
+// connection: client-go returns the first as plain text and wraps the transport's error in the second.
+func commandFailed(err error) bool {
+	var netErr net.Error
+	var closeErr *websocket.CloseError
+	return err != nil && errors.Unwrap(err) == nil && !errors.As(err, &netErr) && !errors.As(err, &closeErr) &&
+		!errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+// upgradeWatcher calls upgraded once the API server switched protocols: the command then runs in the pod.
+type upgradeWatcher struct {
+	rt       http.RoundTripper
+	upgraded func()
+}
+
+func (u upgradeWatcher) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := u.rt.RoundTrip(req)
+	if err == nil && res.StatusCode == http.StatusSwitchingProtocols && u.upgraded != nil {
+		u.upgraded()
+	}
+	return res, err
 }
 
 // direct is what a direct shell and a direct port-forward share: one credential per connection.

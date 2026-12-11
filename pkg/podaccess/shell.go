@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -46,6 +47,16 @@ type streams struct {
 	stderr io.Writer
 	tty    bool
 	size   *remotecommand.TerminalSize
+	// upgraded is called once the API server accepted the exec.
+	upgraded func()
+}
+
+// attempt is how one shell connection ended.
+type attempt struct {
+	upgraded bool
+	stable   bool
+	expired  bool
+	err      error
 }
 
 type shellSession struct {
@@ -108,30 +119,33 @@ func (s *shellSession) runOrRelay(ctx context.Context, relay func(stdin io.Reade
 func (s *shellSession) run(ctx context.Context) *fallbackError {
 	failures, waits := 0, 0
 	for {
-		stable, expired, err := s.connectOnce(ctx)
+		a := s.connectOnce(ctx)
 		var exitErr utilexec.ExitError
 		switch {
 		case ctx.Err() != nil:
 			return nil
-		case expired:
+		case a.expired:
 			s.notice.say("Direct access credential expired: reconnecting with a new one.")
 			failures, waits = 0, 0
 			continue
-		case err == nil, errors.As(err, &exitErr):
+		case a.err == nil, errors.As(a.err, &exitErr):
 			return nil
-		case errors.Is(err, errRefused):
+		case errors.Is(a.err, errRefused):
 			s.notice.say("Shell connection rejected: check your permissions or run 'qovery auth'")
 			return nil
-		case stable:
+		case a.upgraded && commandFailed(a.err):
+			s.notice.say("Direct shell failed: %s", printable(shorten(a.err.Error())))
+			return nil
+		case a.stable:
 			failures, waits = 0, 0
 			s.notice.say("Direct shell connection lost: reconnecting.")
 		default:
-			fallback := asFallback(err)
+			fallback := asFallback(a.err)
 			failures++
 			if !fallback.retry || failures >= maxDirectFailures {
 				return fallback
 			}
-			s.notice.say("Direct access failed (%s): retrying.", printable(fallback.reason))
+			s.notice.failed(fallback, "retrying")
 		}
 		if !s.clock.sleep(ctx, backoff(waits, s.jitter())) {
 			return nil
@@ -141,27 +155,31 @@ func (s *shellSession) run(ctx context.Context) *fallbackError {
 }
 
 // connectOnce runs one shell connection with a new credential. stable means it lasted stableConnection.
-func (s *shellSession) connectOnce(ctx context.Context) (stable, expired bool, err error) {
+func (s *shellSession) connectOnce(ctx context.Context) attempt {
 	cred, err := s.issueReachable(ctx, s.req)
 	if err != nil {
-		return false, false, err
+		return attempt{err: err}
 	}
 	var started time.Time
-	expired, err = s.untilExpiry(ctx, cred, "this shell", func(ctx context.Context) error {
+	var upgraded atomic.Bool
+	expired, err := s.untilExpiry(ctx, cred, "this shell", func(ctx context.Context) error {
 		return s.retryPinDenial(ctx, cred, func() error {
 			st, err := s.streams(ctx)
 			if err != nil {
 				return err
 			}
+			st.upgraded = func() { upgraded.Store(true) }
 			started = s.clock.now()
 			return s.exec(ctx, cred, s.command, st)
 		})
 	})
-	return !started.IsZero() && s.clock.now().Sub(started) >= stableConnection, expired, err
+	stable := !started.IsZero() && s.clock.now().Sub(started) >= stableConnection
+	return attempt{upgraded: upgraded.Load(), stable: stable, expired: expired, err: err}
 }
 
 func execInPod(ctx context.Context, cred *credential, command []string, st streams) error {
 	cfg := restConfig(cred)
+	cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper { return upgradeWatcher{rt: rt, upgraded: st.upgraded} }
 	core, err := corev1client.NewForConfig(cfg)
 	if err != nil {
 		return err

@@ -280,6 +280,64 @@ func TestDirectShellLeavesStdinToTheRelayWhenItNeverRead(t *testing.T) {
 	assert.Nil(t, h.relayStdin)
 }
 
+func TestDirectShellCommandFailureIsFinal(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		st.upgraded()
+		return errors.New(`failed to exec in container: exec: "bash": executable file not found in $PATH`)
+	})
+
+	h.run()
+
+	assert.Equal(t, 1, h.issues)
+	assert.Zero(t, h.relays)
+	assert.Equal(t, "Direct shell failed: failed to exec in container: exec: \"bash\": executable file not found in $PATH\n", h.out.String())
+}
+
+func TestDirectShellLostConnectionIsNotACommandFailure(t *testing.T) {
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, n int, st streams) error {
+		st.upgraded()
+		if n == 1 {
+			return fmt.Errorf("error reading from error stream: %w", io.ErrUnexpectedEOF)
+		}
+		return nil
+	})
+
+	h.run()
+
+	assert.Equal(t, 2, h.issues)
+	assert.Equal(t, "Direct access failed (stream_failed): retrying.\nerror reading from error stream: unexpected EOF\n", h.out.String())
+}
+
+func TestDirectShellShowsTheAPIServerError(t *testing.T) {
+	notFound := &streamhttp.UpgradeFailureError{Cause: apierrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "app-0")}
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, n int, _ streams) error {
+		if n == 1 {
+			return notFound
+		}
+		return nil
+	})
+
+	h.run()
+
+	assert.Equal(t, "Direct access failed (stream_failed): retrying.\nunable to upgrade streaming request: pods \"app-0\" not found\n", h.out.String())
+}
+
+func TestUpgradeWatcherSeesOnlyASwitch(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusSwitchingProtocols: true, http.StatusForbidden: false} {
+		upgraded := false
+		rt := roundTripper(func(*http.Request) (*http.Response, error) { return &http.Response{StatusCode: status}, nil })
+
+		_, err := upgradeWatcher{rt: rt, upgraded: func() { upgraded = true }}.RoundTrip(&http.Request{})
+
+		require.NoError(t, err)
+		assert.Equal(t, want, upgraded, status)
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestDirectShellRelayAfterThreeFailures(t *testing.T) {
 	h := newShellHarness(t, func(int) error { return &fallbackError{reason: "agent_error", retry: true} }, nil)
 
