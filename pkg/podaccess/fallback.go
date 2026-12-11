@@ -17,6 +17,7 @@ const (
 	reasonInvalidResponse = "invalid_response"
 	reasonAPIUnreachable  = "api_unreachable"
 	reasonTLSUntrusted    = "tls_untrusted"
+	reasonProxyFailed     = "proxy_failed"
 )
 
 // errRefused is a 401 or 403 from q-core: the relay refuses too, so there is no fallback.

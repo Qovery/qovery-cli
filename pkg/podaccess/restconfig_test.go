@@ -1,6 +1,7 @@
 package podaccess
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -10,10 +11,12 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -23,6 +26,37 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	streamhttp "k8s.io/streaming/pkg/httpstream"
 )
+
+func noProxy(*http.Request) (*url.URL, error) { return nil, nil }
+
+// connectProxy is an HTTP CONNECT proxy that records the address of each tunnel, or refuses them with refuse.
+func connectProxy(t *testing.T, refuse int) (*httptest.Server, *[]string) {
+	t.Helper()
+	var tunnels []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tunnels = append(tunnels, r.Host)
+		if refuse != 0 || r.Method != http.MethodConnect {
+			w.WriteHeader(cmp.Or(refuse, http.StatusMethodNotAllowed))
+			return
+		}
+		target, err := net.Dial("tcp", r.Host)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		client, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			_ = target.Close()
+			return
+		}
+		_, _ = client.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+		go func() { _, _ = io.Copy(target, client); _ = target.Close() }()
+		_, _ = io.Copy(client, target)
+		_ = client.Close()
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &tunnels
+}
 
 func credentialFor(t *testing.T, url string, caOf *httptest.Server) *credential {
 	t.Helper()
@@ -51,11 +85,43 @@ func TestProbeTrustsOnlyGivenCA(t *testing.T) {
 	trusted := credentialFor(t, apiServer.URL, apiServer)
 	untrusted := &credential{token: testToken, APIServerURL: apiServer.URL, caData: otherCA(t)}
 
-	assert.NoError(t, probe(context.Background(), trusted))
+	assert.NoError(t, probe(context.Background(), trusted), "the environment never proxies 127.0.0.1")
 
 	var fb *fallbackError
-	require.ErrorAs(t, probe(context.Background(), untrusted), &fb)
+	require.ErrorAs(t, probeThrough(context.Background(), untrusted, noProxy), &fb)
 	assert.Equal(t, reasonTLSUntrusted, fb.reason)
+}
+
+func TestProbeGoesThroughTheProxy(t *testing.T) {
+	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer apiServer.Close()
+	proxy, tunnels := connectProxy(t, 0)
+	proxyURL, _ := url.Parse(proxy.URL)
+
+	err := probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), http.ProxyURL(proxyURL))
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{apiServer.Listener.Addr().String()}, *tunnels)
+}
+
+func TestProbeProxyFailureIsNotAboutTheCluster(t *testing.T) {
+	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer apiServer.Close()
+	proxy, _ := connectProxy(t, http.StatusProxyAuthRequired)
+	refusing, _ := url.Parse(proxy.URL)
+	socks, _ := url.Parse("socks5://127.0.0.1:1080")
+
+	for name, proxyURL := range map[string]*url.URL{"refusing": refusing, "socks5": socks} {
+		err := probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), http.ProxyURL(proxyURL))
+
+		var fb *fallbackError
+		require.ErrorAs(t, err, &fb, name)
+		assert.Equal(t, reasonProxyFailed, fb.reason, name)
+	}
+	err := probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), http.ProxyURL(refusing))
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Contains(t, fb.message, "407")
 }
 
 func TestProbeTimesOutAtDialBudget(t *testing.T) {
@@ -75,7 +141,7 @@ func TestProbeTimesOutAtDialBudget(t *testing.T) {
 	}()
 	start := time.Now()
 
-	err = probe(context.Background(), credentialFor(t, "https://"+silent.Addr().String(), apiServer))
+	err = probeThrough(context.Background(), credentialFor(t, "https://"+silent.Addr().String(), apiServer), noProxy)
 
 	var fb *fallbackError
 	require.ErrorAs(t, err, &fb)
@@ -89,7 +155,7 @@ func TestProbeRefusedConnectionIsUnreachable(t *testing.T) {
 	apiServer.Close()
 
 	var fb *fallbackError
-	require.ErrorAs(t, probe(context.Background(), credentialFor(t, url, apiServer)), &fb)
+	require.ErrorAs(t, probeThrough(context.Background(), credentialFor(t, url, apiServer), noProxy), &fb)
 	assert.Equal(t, reasonAPIUnreachable, fb.reason)
 }
 
@@ -99,7 +165,7 @@ func TestProbeCancelledIsNotAReason(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := probe(ctx, credentialFor(t, apiServer.URL, apiServer))
+	err := probeThrough(ctx, credentialFor(t, apiServer.URL, apiServer), noProxy)
 
 	assert.ErrorIs(t, err, context.Canceled)
 	var fb *fallbackError
