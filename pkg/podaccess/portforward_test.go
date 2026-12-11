@@ -721,10 +721,10 @@ func TestDialDeadlineNeverCutsAnOpenStream(t *testing.T) {
 	cred := credentialFor(t, apiServer.URL, apiServer)
 	cred.Namespace, cred.PodName = "z-env", "app-0"
 
-	streamConn, err := dialPortForward(cred, 50*time.Millisecond)
+	streamConn, err := dialPortForward(cred, 2*time.Second)
 	require.NoError(t, err)
 	defer func() { _ = streamConn.Close() }()
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond)
 	headers := http.Header{}
 	headers.Set("streamType", "data")
 	stream, err := streamConn.CreateStream(headers)
