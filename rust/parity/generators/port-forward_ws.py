@@ -36,6 +36,6 @@ c("two listeners", ["-p", "0:80", "-p", "0:81", "--pod", "pf-echo"], [], listene
 c("no connection", ["-p", "0:80"], [])
 c("direct falls back", ["-p", "0:80", "--pod", "pf-echo", "--direct"], ECHO,
   fixtures=[{"method": "POST", "path": "/service/app-1/podAccessCredential", "status": 409, "body": {"reason": "not_in_this_build", "message": ""}}],
-  ignore=["requests"],
-  note="drift listed in rust/README.md: Go asks q-core for a pod access credential for the connection (POST /service/app-1/podAccessCredential), the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then forward through the relay.")
+  skip_requests=["POST /service/app-1/podAccessCredential"],
+  note="drift listed in rust/README.md: Go asks q-core for a pod access credential for the connection, the Rust port never does. The mock refuses it with the reason the Rust port prints, so both print the same line, then forward through the relay; every other request is compared.")
 json.dump({"_comment": "Run with parity/port-forward_ws_compare.py (TCP sessions against the local port, websocket mock parity/shell_ws_mock.py).", "cases": cases}, open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(PARITY, "scenarios", "port-forward_ws.json"), "w"), indent=1)
