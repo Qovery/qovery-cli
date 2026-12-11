@@ -83,7 +83,8 @@ func probeThrough(ctx context.Context, c *credential, proxy func(*http.Request) 
 	return &fallbackError{reason: reasonAPIUnreachable}
 }
 
-// dialProxy opens a tunnel to address through an HTTP CONNECT proxy, with the proxy URL's credentials.
+// dialProxy opens a tunnel to address through an HTTP CONNECT proxy, with the proxy URL's credentials. Its errors are
+// fixed texts: the underlying ones can quote the proxy's answer, which may echo the Proxy-Authorization it was sent.
 func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
 	var conn net.Conn
 	var err error
@@ -96,7 +97,7 @@ func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn
 		return nil, fmt.Errorf("the CLI can't use a %s proxy", proxyURL.Scheme)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the proxy at %s can't be reached", proxyURL.Host)
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
@@ -108,11 +109,13 @@ func dialProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn
 	}
 	if err := connect.Write(conn); err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, errors.New("the proxy closed the connection")
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), connect)
-	if err == nil && res.StatusCode != http.StatusOK {
-		// The status code only: a reason phrase can echo what the proxy was sent.
+	switch {
+	case err != nil:
+		err = errors.New("the proxy's answer to CONNECT is not HTTP")
+	case res.StatusCode != http.StatusOK:
 		err = fmt.Errorf("the proxy answered %d", res.StatusCode)
 	}
 	if err != nil {

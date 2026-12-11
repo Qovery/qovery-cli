@@ -1,6 +1,7 @@
 package podaccess
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/ecdsa"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +175,36 @@ func TestProbePastTheTunnelIsAboutTheCluster(t *testing.T) {
 		require.ErrorAs(t, err, &fb, name)
 		assert.Equal(t, c.reason, fb.reason, name)
 	}
+}
+
+func TestProbeNeverPrintsWhatTheProxyAnswers(t *testing.T) {
+	apiServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer apiServer.Close()
+	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = echo.Close() }()
+	go func() {
+		conn, err := echo.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		req, err := http.ReadRequest(bufio.NewReader(conn))
+		if err != nil {
+			return
+		}
+		credential := strings.TrimPrefix(req.Header.Get("Proxy-Authorization"), "Basic ")
+		_, _ = conn.Write([]byte(credential + "\r\n\r\n"))
+	}()
+	proxyURL, _ := url.Parse("http://user:s3cret@" + echo.Addr().String())
+
+	err = probeThrough(context.Background(), credentialFor(t, apiServer.URL, apiServer), http.ProxyURL(proxyURL))
+
+	var fb *fallbackError
+	require.ErrorAs(t, err, &fb)
+	assert.Equal(t, reasonProxyFailed, fb.reason)
+	assert.Equal(t, "the proxy's answer to CONNECT is not HTTP", fb.message)
+	assert.NotContains(t, fb.message, base64.StdEncoding.EncodeToString([]byte("user:s3cret")))
 }
 
 func TestProbeTimesOutAtDialBudget(t *testing.T) {
