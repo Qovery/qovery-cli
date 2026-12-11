@@ -456,6 +456,40 @@ func TestDirectForwardRelaysOnlyBeforeAnyByteMoved(t *testing.T) {
 	assert.Contains(t, h.out.String(), "Direct access failed (stream_failed): using the Qovery relay for this connection.\n")
 }
 
+func TestDirectForwardRelaysWhenTheTunnelDropsBeforeAnyByte(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+	relayStarted := make(chan struct{})
+	h.f.relay = func(conn net.Conn) {
+		close(relayStarted)
+		_ = conn.Close()
+	}
+
+	client, done := h.connect()
+	pod := <-waitForConn(t, h).pod
+	_ = pod.Close()
+	<-done
+
+	select {
+	case <-relayStarted:
+	default:
+		t.Fatal("the connection is not handed to the relay")
+	}
+	_ = client.Close()
+	assert.Equal(t, "Direct access failed (stream_failed): using the Qovery relay for this connection.\n"+
+		"the port-forward stream closed before any byte moved\n", h.out.String())
+}
+
+func TestDirectForwardClientCloseIsNotADrop(t *testing.T) {
+	h := newForwardHarness(t, noForwardIssueError)
+
+	client, done := h.connect()
+	_ = client.Close()
+	<-done
+
+	assert.Empty(t, h.relayed)
+	assert.Empty(t, h.out.String())
+}
+
 func TestDirectForwardNeverRelaysBytesThePodGot(t *testing.T) {
 	h := newForwardHarness(t, noForwardIssueError)
 	h.errorMessage = "error forwarding port 8080 to pod app-0: connection reset"

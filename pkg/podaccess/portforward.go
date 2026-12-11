@@ -1,6 +1,7 @@
 package podaccess
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -125,7 +126,7 @@ func (f *forwarder) fallBack(conn net.Conn, err error) {
 			f.notice.fallback(fallback)
 		}
 	} else {
-		f.notice.say("Direct access failed (%s): using the Qovery relay for this connection.", printable(fallback.reason))
+		f.notice.failed(fallback, "using the Qovery relay for this connection")
 	}
 	f.relay(conn)
 }
@@ -290,21 +291,27 @@ func forwardStreams(ctx context.Context, streamConn streamhttp.Connection, port 
 	if err != nil {
 		return forwardResult{err: err}
 	}
-	var answered, forwarded atomic.Bool
+	var answered, forwarded, clientClosed atomic.Bool
+	var remoteErr error
 	remoteDone, localDone, localFailed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
-		_, _ = io.Copy(movedWriter{w: conn, moved: &answered}, dataStream)
+		_, remoteErr = io.Copy(movedWriter{w: conn, moved: &answered}, dataStream)
 		close(remoteDone)
 	}()
 	go func() {
 		defer close(localDone)
-		defer func() { _ = dataStream.Close() }()
 		if _, err := io.Copy(dataStream, movedReader{r: conn, moved: &forwarded}); err != nil {
 			close(localFailed)
+		} else {
+			clientClosed.Store(true)
 		}
+		_ = dataStream.Close()
 	}()
+	// The pod's side ending while the client still holds its own is a drop, not a close.
+	dropped := false
 	select {
 	case <-remoteDone:
+		dropped = !clientClosed.Load()
 	case <-localFailed:
 	case <-ctx.Done():
 	}
@@ -323,6 +330,9 @@ func forwardStreams(ctx context.Context, streamConn streamhttp.Connection, port 
 	<-localDone
 	_ = conn.SetDeadline(time.Time{})
 	result.answered, result.forwarded = answered.Load(), forwarded.Load()
+	if result.err == nil && dropped && !result.answered && !result.forwarded {
+		result.err = cmp.Or(remoteErr, errors.New("the port-forward stream closed before any byte moved"))
+	}
 	return result
 }
 
