@@ -80,8 +80,10 @@ type shellHarness struct {
 	tokens   []string
 	execAt   []time.Duration
 	relays   int
-	closed   bool
-	session  *shellSession
+	// relayStdin is what the relay was given to read.
+	relayStdin io.Reader
+	closed     bool
+	session    *shellSession
 }
 
 // newShellHarness builds a session whose issue and exec are scripted by the call number, from 1.
@@ -111,8 +113,9 @@ func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHa
 		direct: d,
 		req:    shellIssue(),
 		streams: func(context.Context) (streams, error) {
-			return streams{stdin: strings.NewReader(""), stdout: io.Discard}, nil
+			return streams{stdin: strings.NewReader(""), stdout: io.Discard, tty: true}, nil
 		},
+		relayInput:   func() io.Reader { return nil },
 		closeConsole: func() { h.closed = true },
 		jitter:       func() float64 { return 0 },
 	}
@@ -127,7 +130,16 @@ func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHa
 }
 
 func (h *shellHarness) run() {
-	h.session.runOrRelay(context.Background(), func() { h.relays++ })
+	h.session.runOrRelay(context.Background(), func(stdin io.Reader) {
+		h.relays++
+		h.relayStdin = stdin
+	})
+}
+
+// pipedTerminal is the terminal of a piped stdin holding input, as the real session builds it.
+func (h *shellHarness) pipedTerminal(input string) {
+	term := &terminal{notice: h.session.notice, stdin: strings.NewReader(input)}
+	h.session.streams, h.session.relayInput, h.session.closeConsole = term.streams, term.relayInput, term.close
 }
 
 func noIssueError(int) error { return nil }
@@ -235,6 +247,39 @@ func TestDirectShellExpiredCredentialsBackOffThenRelay(t *testing.T) {
 	assert.Contains(t, h.out.String(), "Direct access unavailable (credential_expired): using the Qovery relay.")
 }
 
+func TestDirectShellHandsUnsentInputToTheRelay(t *testing.T) {
+	h := newShellHarness(t, func(n int) error {
+		if n > 1 {
+			return &fallbackError{reason: "flag_off"}
+		}
+		return nil
+	}, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		sent := make([]byte, len("echo one"))
+		_, err := io.ReadFull(st.stdin, sent)
+		require.NoError(t, err)
+		return errors.New("connection reset by peer")
+	})
+	h.pipedTerminal("echo one\necho two\n")
+
+	h.run()
+
+	require.Equal(t, 1, h.relays)
+	require.NotNil(t, h.relayStdin)
+	rest, err := io.ReadAll(h.relayStdin)
+	require.NoError(t, err)
+	assert.Equal(t, "\necho two\n", string(rest), "the relay reads on from where the direct path stopped")
+}
+
+func TestDirectShellLeavesStdinToTheRelayWhenItNeverRead(t *testing.T) {
+	h := newShellHarness(t, func(int) error { return &fallbackError{reason: "flag_off"} }, nil)
+	h.pipedTerminal("echo one\n")
+
+	h.run()
+
+	assert.Equal(t, 1, h.relays)
+	assert.Nil(t, h.relayStdin)
+}
+
 func TestDirectShellRelayAfterThreeFailures(t *testing.T) {
 	h := newShellHarness(t, func(int) error { return &fallbackError{reason: "agent_error", retry: true} }, nil)
 
@@ -325,7 +370,10 @@ func TestDirectShellWarnsAndClosesAtExpiry(t *testing.T) {
 func TestDirectShellEphemeralUsesRelay(t *testing.T) {
 	relays := 0
 	stderr := captureStderr(t, func() {
-		ExecShellDirect(&pkg.ShellRequest{EphemeralMode: "clone"}, func() { relays++ })
+		ExecShellDirect(&pkg.ShellRequest{EphemeralMode: "clone"}, func(stdin io.Reader) {
+			relays++
+			assert.Nil(t, stdin)
+		})
 	})
 
 	assert.Equal(t, 1, relays)

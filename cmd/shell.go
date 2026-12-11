@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"context"
@@ -70,7 +71,7 @@ var shellCmd = &cobra.Command{
 			utils.PrintlnInfo("--mode has no effect without --ephemeral; ignoring it.")
 		}
 		if directFlag {
-			podaccess.ExecShellDirect(shellRequest, func() { pkg.ExecShell(shellRequest, endpoint) })
+			podaccess.ExecShellDirect(shellRequest, func(stdin io.Reader) { pkg.ExecShellFrom(shellRequest, endpoint, stdin) })
 			return
 		}
 		pkg.ExecShell(shellRequest, endpoint)

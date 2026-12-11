@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -52,17 +53,19 @@ type shellSession struct {
 	req          issueRequest
 	command      []string
 	streams      func(ctx context.Context) (streams, error)
+	relayInput   func() io.Reader
 	closeConsole func()
 	exec         func(ctx context.Context, cred *credential, command []string, st streams) error
 	jitter       func() float64
 }
 
-// ExecShellDirect opens the shell through the cluster's Kubernetes API, and runs relay when it can't.
-func ExecShellDirect(req *pkg.ShellRequest, relay func()) {
+// ExecShellDirect opens the shell through the cluster's Kubernetes API, and runs relay when it can't. relay reads the
+// user's input from stdin when it is not nil: what the direct path read from the terminal and didn't send.
+func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 	notice := &notifier{w: os.Stderr}
 	if req.EphemeralMode != "" {
 		notice.fallback(&fallbackError{reason: reasonEphemeral})
-		relay()
+		relay(nil)
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,12 +81,13 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func()) {
 		}
 	}()
 
-	console := &terminal{notice: notice}
+	console := &terminal{notice: notice, stdin: os.Stdin, isTerminal: term.IsTerminal(int(os.Stdin.Fd()))}
 	session := &shellSession{
 		direct:       newDirect(string(req.ClusterID), notice),
 		req:          issueRequest{ServiceID: string(req.ServiceID), Action: qovery.PODACCESSCREDENTIALACTION_SHELL, PodName: req.PodName, ContainerName: req.ContainerName},
 		command:      req.Command,
 		streams:      console.streams,
+		relayInput:   console.relayInput,
 		closeConsole: console.close,
 		exec:         execInPod,
 		jitter:       rand.Float64,
@@ -91,12 +95,12 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func()) {
 	session.runOrRelay(ctx, relay)
 }
 
-func (s *shellSession) runOrRelay(ctx context.Context, relay func()) {
+func (s *shellSession) runOrRelay(ctx context.Context, relay func(stdin io.Reader)) {
 	fallback := s.run(ctx)
 	s.closeConsole()
 	if fallback != nil {
 		s.notice.fallback(fallback)
-		relay()
+		relay(s.relayInput())
 	}
 }
 
@@ -185,18 +189,21 @@ func execInPod(ctx context.Context, cred *credential, command []string, st strea
 	return executor.StreamWithContext(ctx, opts)
 }
 
-// terminal opens the console on the first connection and keeps one stdin reader for every reconnect.
+// terminal opens the console on the first connection. One goroutine reads stdin for the whole run and hands what it
+// read to each connection in turn, then to the relay: nothing it read is lost between them.
 type terminal struct {
-	notice  *notifier
-	console console.Console
-	size    *remotecommand.TerminalSize
-	input   chan []byte
+	notice     *notifier
+	stdin      io.Reader
+	isTerminal bool
+	console    console.Console
+	size       *remotecommand.TerminalSize
+	input      *sharedInput
 }
 
 func (t *terminal) streams(ctx context.Context) (streams, error) {
 	if t.input == nil {
-		var in io.Reader = os.Stdin
-		if term.IsTerminal(int(os.Stdin.Fd())) {
+		in := t.stdin
+		if t.isTerminal {
 			current := console.Current()
 			if err := current.SetRaw(); err != nil {
 				return streams{}, err
@@ -207,16 +214,25 @@ func (t *terminal) streams(ctx context.Context) (streams, error) {
 				t.size = &remotecommand.TerminalSize{Width: size.Width, Height: size.Height}
 			}
 		}
-		t.input = make(chan []byte)
-		go readInput(in, t.input)
+		data := make(chan []byte)
+		t.input = &sharedInput{data: data}
+		go readInput(in, data)
 	}
-	st := streams{stdin: &connectionInput{ctx: ctx, input: t.input}, stdout: os.Stdout, tty: t.console != nil, size: t.size}
+	st := streams{stdin: inputReader{ctx: ctx, input: t.input}, stdout: os.Stdout, tty: t.console != nil, size: t.size}
 	if t.console != nil {
 		st.stdout = t.console
 	} else {
 		st.stderr = os.Stderr
 	}
 	return st, nil
+}
+
+// relayInput is the input the relay reads instead of stdin, or nil when the direct path never read stdin.
+func (t *terminal) relayInput() io.Reader {
+	if t.input == nil {
+		return nil
+	}
+	return inputReader{ctx: context.Background(), input: t.input}
 }
 
 func (t *terminal) close() {
@@ -226,13 +242,13 @@ func (t *terminal) close() {
 	}
 }
 
-func readInput(in io.Reader, input chan<- []byte) {
-	defer close(input)
+func readInput(in io.Reader, data chan<- []byte) {
+	defer close(data)
 	buf := make([]byte, pkg.StdinBufferSize)
 	for {
 		n, err := in.Read(buf)
 		if n > 0 {
-			input <- bytes.Clone(buf[:n])
+			data <- bytes.Clone(buf[:n])
 		}
 		if err != nil {
 			return
@@ -240,27 +256,39 @@ func readInput(in io.Reader, input chan<- []byte) {
 	}
 }
 
-// connectionInput gives one connection the shared stdin, and EOF once that connection is over.
-type connectionInput struct {
-	ctx   context.Context
-	input <-chan []byte
-	rest  []byte
+// sharedInput is stdin as readInput read it, with what a reader took from it and didn't consume.
+type sharedInput struct {
+	mu      sync.Mutex
+	data    <-chan []byte
+	pending []byte
 }
 
-func (c *connectionInput) Read(p []byte) (int, error) {
-	if len(c.rest) == 0 {
+// inputReader reads the shared input for one connection, and gives EOF once that connection is over.
+type inputReader struct {
+	ctx   context.Context
+	input *sharedInput
+}
+
+func (r inputReader) Read(p []byte) (int, error) {
+	in := r.input
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if len(in.pending) == 0 {
 		select {
-		case <-c.ctx.Done():
+		case <-r.ctx.Done():
 			return 0, io.EOF
-		case data, ok := <-c.input:
+		case data, ok := <-in.data:
 			if !ok {
 				return 0, io.EOF
 			}
-			c.rest = data
+			in.pending = data
+			if r.ctx.Err() != nil {
+				return 0, io.EOF
+			}
 		}
 	}
-	n := copy(p, c.rest)
-	c.rest = c.rest[n:]
+	n := copy(p, in.pending)
+	in.pending = in.pending[n:]
 	return n, nil
 }
 
