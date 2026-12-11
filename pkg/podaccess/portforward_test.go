@@ -386,6 +386,26 @@ func TestDialPortForwardSendsCredentialAndKeepsForbiddenTyped(t *testing.T) {
 	assert.Equal(t, "Bearer "+testToken, requests[0].Header.Get("Authorization"))
 }
 
+func TestDialPortForwardNeverFollowsARedirect(t *testing.T) {
+	var paths []string
+	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Header.Get("Upgrade") == "websocket" {
+			http.Error(w, "websocket not served", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer apiServer.Close()
+	cred := credentialFor(t, apiServer.URL, apiServer)
+	cred.Namespace, cred.PodName = "z-env", "app-0"
+
+	_, err := dialPortForward(cred, time.Second)
+
+	assert.Error(t, err)
+	assert.Equal(t, []string{"GET /api/v1/namespaces/z-env/pods/app-0/portforward", "POST /api/v1/namespaces/z-env/pods/app-0/portforward"}, paths)
+}
+
 func TestDialPortForwardBoundsAStalledUpgrade(t *testing.T) {
 	release := make(chan struct{})
 	apiServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))

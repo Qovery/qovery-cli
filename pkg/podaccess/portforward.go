@@ -174,7 +174,9 @@ func dialPortForward(cred *credential, timeout time.Duration) (streamhttp.Connec
 	if err != nil {
 		return nil, err
 	}
-	spdyDialer := spdy.NewDialerForStreaming(upgrader, &http.Client{Transport: transport}, http.MethodPost, forwardURL)
+	// A redirect would carry the bearer token to wherever the API server points.
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	spdyDialer := spdy.NewDialerForStreaming(upgrader, &http.Client{Transport: transport, CheckRedirect: noRedirect}, http.MethodPost, forwardURL)
 	streamConn, _, err := portforward.NewFallbackDialerForStreaming(tunneling, spdyDialer, shouldUseSPDY).Dial(portforward.PortForwardProtocolV1Name)
 	return streamConn, err
 }
