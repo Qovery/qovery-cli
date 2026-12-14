@@ -109,6 +109,9 @@ func ExecPortForward(req *PortForwardRequest) {
 	}
 }
 
+// HandleConnection forwards one accepted connection through the Qovery relay.
+func HandleConnection(con net.Conn, req *PortForwardRequest) { handleConnection(con, req) }
+
 func handleConnection(con net.Conn, req *PortForwardRequest) {
 	var errRet error
 	fmt.Printf("Connection accepted from %s => %d\n", con.RemoteAddr().String(), req.Port)

@@ -88,6 +88,7 @@ pub fn command() -> Command {
             .short('p')
             .required(),
         )
+        .flag(Flag::bool("direct", qovery_cmd_shell::DIRECT_USAGE))
         .run(run_port_forward)
 }
 
@@ -141,6 +142,9 @@ fn run_port_forward(ctx: &Ctx) {
         }
     };
 
+    if ctx.bool("direct") {
+        qovery_cmd_shell::print_direct_fallback("not_in_this_build");
+    }
     let rt = qovery_cmd_shell::ws::runtime();
     for port in &ports {
         let ps: Vec<&str> = port.split(':').collect();
