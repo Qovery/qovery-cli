@@ -112,6 +112,11 @@ case("cluster deploy confirmed", C + ["deploy", "-r", "0", "-y", "-f", "ClusterI
                fx("POST", "/cluster/deploy/c-1", 200, {})])
 case("cluster deploy upgrade", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
      fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING"))])
+case("cluster deploy upgrade 401 env token", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 401, {})],
+     expect={"stdout_contains": "is rejected (401 Unauthorized)",
+             "requests": ["GET /listClustersEligibleToUpdate", "GET /organization/org-1/cluster/c-1/status",
+                          "POST /cluster/c-1/upgrade", "GET /organization/org-1/cluster/c-1/status"]})
 case("cluster deploy upgrade dry run", C + ["deploy", "-c", "-r", "0", "-k", "1.31", "-f", "ClusterId=c-1"], fixtures=ST1)
 case("cluster deploy pending cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", body=cstatus("c-1", "DEPLOYING"))])
