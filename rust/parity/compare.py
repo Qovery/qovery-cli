@@ -25,7 +25,8 @@ A scenario file:
 Each binary runs in a fresh sandbox $HOME (same path for both), with QOVERY_API_URL pointing to a fresh mock
 server, QOVERY_TELEMETRY=false, NO tty. Compared: exit code, stdout, stderr, the API requests (method, path,
 query, JSON body) and the final content of ~/.qovery/context.json. `ignore` can list any of
-"exit", "stdout", "stderr", "requests", "context" for a case.
+"exit", "stdout", "stderr", "requests", "context" for a case. "skip_requests": ["POST /path"] drops only those
+requests from both logs, for a request one CLI sends by design (a drift listed in README.md); the rest is compared.
 A case can also assert what both CLIs must do, on top of parity:
   "expect": {"exit": 1, "stdout_contains": "...", "requests": ["GET /environment/env-1/application"]}
 "requests" is the exact ordered list of "METHOD /path" the CLI must send.
@@ -151,7 +152,7 @@ def run_one(binary, scenario, case):
     finally:
         mock.terminate()
         mock.wait()
-    reqs = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
+    reqs = skip_requests(case, [json.loads(l) for l in open(log)] if os.path.exists(log) else [])
     ctx_path = os.path.join(home, ".qovery", "context.json")
     try:
         context = json.load(open(ctx_path))
@@ -165,6 +166,11 @@ def run_one(binary, scenario, case):
         "requests": "\n".join(json.dumps(r, sort_keys=True) for r in reqs),
         "context": json.dumps(context, sort_keys=True, indent=1),
     }
+
+
+def skip_requests(case, reqs):
+    skip = set(case.get("skip_requests") or [])
+    return [r for r in reqs if r["method"] + " " + r["path"] not in skip]
 
 
 def show(s):
