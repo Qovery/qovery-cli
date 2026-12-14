@@ -455,7 +455,7 @@ impl DeployService {
                             cluster.cluster_id
                         ));
                         let res = if self.upgrade_cluster_new_k8s_version.is_some() {
-                            upgrade_cluster(&client, &cluster.cluster_id, self.dry_run_disabled)
+                            upgrade_cluster(&mut client, &cluster.cluster_id, self.dry_run_disabled)
                         } else {
                             deploy_cluster(&cluster.cluster_id, self.dry_run_disabled)
                         };
@@ -641,8 +641,9 @@ fn deploy_cluster(cluster_id: &str, dry_run_disabled: bool) -> Result<(), String
     Ok(())
 }
 
+/// `UpgradeCluster` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`.
 fn upgrade_cluster(
-    client: &qovery_api::Client,
+    client: &mut qovery_api::Client,
     cluster_id: &str,
     dry_run_disabled: bool,
 ) -> Result<(), String> {
@@ -650,13 +651,14 @@ fn upgrade_cluster(
         println("dry-run-disabled is false: skip cluster upgrade");
         return Ok(());
     }
-    let res = client
-        .execute(
-            Method::POST,
-            &format!("/cluster/{cluster_id}/upgrade"),
-            &[],
-            None,
-        )
+    let path = format!("/cluster/{cluster_id}/upgrade");
+    let res =
+        qovery_cmd_auth::service::retry_qovery_client_api_request_on_unauthorized(|refetch| {
+            if refetch {
+                *client = qovery_core::client::get_client().map_err(qovery_api::ApiError::new)?;
+            }
+            client.execute(Method::POST, &path, &[], None)
+        })
         .map_err(|e| e.to_string())?;
     decode_cluster_status(&res.body).map(|_| ())
 }

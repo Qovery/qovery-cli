@@ -460,6 +460,50 @@
    ]
   },
   {
+   "name": "cluster deploy upgrade 401 env token",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 401,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "stdout_contains": "is rejected (401 Unauthorized)",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/status"
+    ]
+   }
+  },
+  {
    "name": "cluster deploy upgrade dry run",
    "args": [
     "admin",
