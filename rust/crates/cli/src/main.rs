@@ -22,6 +22,10 @@ fn root() -> Command {
         let mut admin = Command::new("admin").hidden();
         #[cfg(feature = "cmd-admin-cluster")]
         admin.children.extend(qovery_cmd_admin_cluster::commands());
+        #[cfg(all(feature = "cmd-admin", feature = "cmd-demo"))]
+        if let Some(demo) = admin.children.iter_mut().find(|c| c.name() == "demo") {
+            demo.children.extend(qovery_cmd_demo::admin_commands());
+        }
         root = root.subcommand(admin);
     }
     #[cfg(feature = "cmd-api")]
