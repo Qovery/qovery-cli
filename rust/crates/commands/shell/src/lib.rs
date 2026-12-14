@@ -15,6 +15,7 @@ pub mod ws;
 use qovery_cobra::{Command, Ctx, Flag};
 use qovery_core::{check_error, client, resources, telemetry};
 use query::Query;
+use std::io::Write;
 use target::{Feature, Target};
 
 pub use exec::exec_shell;
@@ -85,6 +86,18 @@ qovery shell --ephemeral --mode clone --organization <organization_name> --proje
 qovery shell --ephemeral --mode clone --memory 2Gi --organization <organization_name> --project <project_name> --environment <environment_name> --service <service_name>\n\
 qovery shell --ephemeral --mode debug --organization <organization_name> --project <project_name> --environment <environment_name> --service <service_name>";
 
+/// Usage of `--direct` (`shell` and `port-forward`).
+pub const DIRECT_USAGE: &str = "connect straight to the cluster's Kubernetes API, bypassing the Qovery relay (falls back to the relay when it can't)";
+
+/// The line Go's `pkg/podaccess` prints when it uses the relay. This port has no direct path yet, so
+/// `--direct` always prints it (`not_in_this_build`, listed as a drift in `README.md`) and uses the relay.
+pub fn print_direct_fallback(reason: &str) {
+    let _ = writeln!(
+        std::io::stderr(),
+        "Direct access unavailable ({reason}): using the Qovery relay."
+    );
+}
+
 /// The `shell` command.
 pub fn command() -> Command {
     Command::new("shell")
@@ -97,6 +110,7 @@ pub fn command() -> Command {
         .flag(Flag::string("service", "Service Name"))
         .flag(Flag::string("pod", "pod name where to exec into").short('p'))
         .flag(Flag::string("container", "container name inside the pod"))
+        .flag(Flag::bool("direct", DIRECT_USAGE))
         .flag(Flag::bool("ephemeral", "spawn an ephemeral shell instead of connecting to an existing pod"))
         .flag(
             Flag::string(
@@ -175,6 +189,14 @@ fn run_shell(ctx: &Ctx) {
         endpoint = "/shell/ephemeral";
     } else if ctx.changed("mode") {
         qovery_log::println_info("--mode has no effect without --ephemeral; ignoring it.");
+    }
+    if ctx.bool("direct") {
+        let reason = if ctx.bool("ephemeral") {
+            "ephemeral"
+        } else {
+            "not_in_this_build"
+        };
+        print_direct_fallback(reason);
     }
     exec_shell(request, endpoint);
 }
