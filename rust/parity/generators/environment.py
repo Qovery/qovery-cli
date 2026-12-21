@@ -327,8 +327,11 @@ case("update api error", [E, "update", "-e", "my-env"], fixtures=[err("PUT", "/e
 case("update list api error", [E, "update", "-e", "my-env"], fixtures=[err("GET", "/project/proj-1/environment")])
 case("update unknown project", [E, "update", "-e", "my-env", "-p", "nope"])
 case("update api error with detail", [E, "update", "-e", "my-env", "--name", "taken"],
-     fixtures=[err("PUT", "/environment/env-1", 400, {"status": 400, "detail": "an environment with this name already exists"})])
-case("update extra args", [E, "update", "-e", "my-env", "foo"])
+     fixtures=[err("PUT", "/environment/env-1", 400, {"status": 400, "detail": "an environment with this name already exists"})],
+     expect={"exit": 1, "stdout_contains": "400 Bad Request: an environment with this name already exists",
+             "requests": ["GET /project/proj-1/environment", "PUT /environment/env-1"]})
+case("update extra args", [E, "update", "-e", "my-env", "foo"],
+     expect={"exit": 0, "stdout_contains": "unknown command \"foo\" for \"qovery environment update\"", "requests": []})
 case("update help", [E, "update", "--help"])
 
 # update --isolated (the status GET runs after the PUT, only with the flag)
@@ -352,7 +355,10 @@ case("update preview --name", [E, "update", "-e", "my-env", "--name", "renamed"]
 case("update preview --isolated=true", [E, "update", "-e", "my-env", "--isolated=true"], fixtures=PREVIEW_ENVIRONMENTS + STATUS_PENDING_ON)
 case("update --isolated=true refused", [E, "update", "-e", "my-env", "--isolated=true"],
      fixtures=[err("PUT", "/environment/env-1", 400, {"status": 400,
-               "detail": "the cluster's engine doesn't apply network isolation yet: update the engine first"})])
+               "detail": "the cluster's engine doesn't apply network isolation yet: update the engine first"})],
+     expect={"exit": 1,
+             "stdout_contains": "400 Bad Request: the cluster's engine doesn't apply network isolation yet: update the engine first",
+             "requests": ["GET /project/proj-1/environment", "PUT /environment/env-1"]})
 case("update --isolated=true status api error", [E, "update", "-e", "my-env", "--isolated=true"],
      fixtures=[err("GET", "/environment/env-1/networkIsolationStatus", 404, {"status": 404, "detail": "environment not found"})])
 case("update --isolated=false status api error 500", [E, "update", "-e", "my-env", "--isolated=false"],

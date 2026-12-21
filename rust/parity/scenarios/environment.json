@@ -2758,7 +2758,15 @@
       "detail": "an environment with this name already exists"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "400 Bad Request: an environment with this name already exists",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "PUT /environment/env-1"
+    ]
+   }
   },
   {
    "name": "update extra args",
@@ -2768,7 +2776,12 @@
     "-e",
     "my-env",
     "foo"
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "unknown command \"foo\" for \"qovery environment update\"",
+    "requests": []
+   }
   },
   {
    "name": "update help",
@@ -3057,7 +3070,15 @@
       "detail": "the cluster's engine doesn't apply network isolation yet: update the engine first"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "400 Bad Request: the cluster's engine doesn't apply network isolation yet: update the engine first",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "PUT /environment/env-1"
+    ]
+   }
   },
   {
    "name": "update --isolated=true status api error",
