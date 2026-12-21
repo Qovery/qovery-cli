@@ -365,6 +365,12 @@ case("update --isolated=false status api error 500", [E, "update", "-e", "my-env
      fixtures=[err("GET", "/environment/env-1/networkIsolationStatus")])
 case("update --name --isolated status api error", [E, "update", "-e", "my-env", "--name", "renamed", "--isolated=true"],
      fixtures=[err("GET", "/environment/env-1/networkIsolationStatus", 403, {"status": 403, "detail": "you can't read this environment"})])
+case("update -o -p --isolated status api error", [E, "update", "-o", "my-org", "-p", "my-project", "-e", "my-env", "--isolated=true"],
+     fixtures=[err("GET", "/environment/env-1/networkIsolationStatus")])
+case("update --organization --isolated status api error", [E, "update", "--organization", "my-org", "-e", "my-env", "--isolated=false"],
+     fixtures=[err("GET", "/environment/env-1/networkIsolationStatus")])
+case("update --name with a space --isolated status api error", [E, "update", "-e", "my-env", "--name", "my env", "--isolated=true"],
+     fixtures=[err("GET", "/environment/env-1/networkIsolationStatus")])
 case("update --isolated=true unknown reason", [E, "update", "-e", "my-env", "--isolated=true"],
      fixtures=[{"method": "GET", "path": "/environment/env-1/networkIsolationStatus", "status": 200,
                 "body": {"isolated": True, "state": "NOT_APPLIED", "reason": "NEW_REASON"}}])

@@ -75,3 +75,18 @@ func TestEnvironmentUpdateCmdRefusesPositionalArgs(t *testing.T) {
 	require.Error(t, environmentUpdateCmd.Args(environmentUpdateCmd, []string{"false"}))
 	require.NoError(t, environmentUpdateCmd.Args(environmentUpdateCmd, nil))
 }
+
+func TestEnvironmentIsolationCommandKeepsTheUserFlags(t *testing.T) {
+	cases := []struct {
+		organization, project, environment, want string
+	}{
+		{"", "", "my-env", "qovery environment isolation -e my-env"},
+		{"my-org", "my-project", "my-env", "qovery environment isolation --organization my-org --project my-project -e my-env"},
+		{"", "my-project", "my-env", "qovery environment isolation --project my-project -e my-env"},
+		{"My Org", "", "my env", "qovery environment isolation --organization 'My Org' -e 'my env'"},
+		{"", "", "it's $HOME", `qovery environment isolation -e 'it'\''s $HOME'`},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, environmentIsolationCommand(c.organization, c.project, c.environment))
+	}
+}

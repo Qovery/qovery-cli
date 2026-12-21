@@ -3145,6 +3145,74 @@
    ]
   },
   {
+   "name": "update -o -p --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "-o",
+    "my-org",
+    "-p",
+    "my-project",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --organization --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "--organization",
+    "my-org",
+    "-e",
+    "my-env",
+    "--isolated=false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --name with a space --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "my env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
    "name": "update --isolated=true unknown reason",
    "args": [
     "environment",

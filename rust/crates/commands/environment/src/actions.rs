@@ -944,15 +944,67 @@ fn run_update(ctx: &Ctx) {
     match get_network_isolation_status(&client, &env.id) {
         Ok(status) => qovery_log::println(render_network_isolation_status(&status)),
         Err(e) => qovery_log::println_info(format!(
-            "Network isolation status unavailable: {e}. Check it with: qovery environment isolation -e {}",
-            body["name"].as_str().unwrap_or_default()
+            "Network isolation status unavailable: {e}. Check it with: {}",
+            environment_isolation_command(
+                &ctx.string("organization"),
+                &ctx.string("project"),
+                body["name"].as_str().unwrap_or_default()
+            )
         )),
     }
+}
+
+/// Go `environmentIsolationCommand`: the organization and project the user gave, each value quoted for a shell.
+fn environment_isolation_command(organization: &str, project: &str, environment: &str) -> String {
+    let mut command = "qovery environment isolation".to_string();
+    if !organization.is_empty() {
+        command += &format!(" --organization {}", shell_quote(organization));
+    }
+    if !project.is_empty() {
+        command += &format!(" --project {}", shell_quote(project));
+    }
+    command + " -e " + &shell_quote(environment)
+}
+
+/// Go `demoShellQuote(word)`: `^[A-Za-z0-9_.-]+$` words are kept, others single-quoted.
+fn shell_quote(word: &str) -> String {
+    let safe = !word.is_empty()
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    if safe {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolation_command_keeps_the_user_flags() {
+        assert_eq!(
+            environment_isolation_command("", "", "my-env"),
+            "qovery environment isolation -e my-env"
+        );
+        assert_eq!(
+            environment_isolation_command("my-org", "my-project", "my-env"),
+            "qovery environment isolation --organization my-org --project my-project -e my-env"
+        );
+        assert_eq!(
+            environment_isolation_command("", "my-project", "my-env"),
+            "qovery environment isolation --project my-project -e my-env"
+        );
+        assert_eq!(
+            environment_isolation_command("My Org", "", "my env"),
+            "qovery environment isolation --organization 'My Org' -e 'my env'"
+        );
+        assert_eq!(
+            environment_isolation_command("", "", "it's $HOME"),
+            r"qovery environment isolation -e 'it'\''s $HOME'"
+        );
+    }
 
     #[test]
     fn split_name_and_version() {

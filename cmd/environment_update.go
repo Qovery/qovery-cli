@@ -69,7 +69,7 @@ var environmentUpdateCmd = &cobra.Command{
 		}
 		status, err := getNetworkIsolationStatus(client, env.Id)
 		if err != nil {
-			utils.PrintlnInfo(fmt.Sprintf("Network isolation status unavailable: %s. Check it with: qovery environment isolation -e %s", utils.WithAPIErrorDetail(err), req.GetName()))
+			utils.PrintlnInfo(fmt.Sprintf("Network isolation status unavailable: %s. Check it with: %s", utils.WithAPIErrorDetail(err), environmentIsolationCommand(organizationName, projectName, req.GetName())))
 			return
 		}
 		utils.Println(renderNetworkIsolationStatus(status))
@@ -92,6 +92,18 @@ func environmentEditRequest(env *qovery.Environment, newName string, newType str
 		Mode:     &mode,
 		Isolated: isolated,
 	}
+}
+
+// environmentIsolationCommand keeps the organization and project the user gave, each value quoted for a shell.
+func environmentIsolationCommand(organization string, project string, environment string) string {
+	command := "qovery environment isolation"
+	if organization != "" {
+		command += " --organization " + demoShellQuote(organization)
+	}
+	if project != "" {
+		command += " --project " + demoShellQuote(project)
+	}
+	return command + " -e " + demoShellQuote(environment)
 }
 
 func getEnvironmentType(environmentType string) qovery.CreateEnvironmentModeEnum {
