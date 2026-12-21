@@ -346,18 +346,24 @@ isolation_cases("pending redeploy", True, "PENDING_REDEPLOY", "SETTINGS_CHANGED"
 isolation_cases("unknown state value", True, "UNKNOWN", "ENGINE_VERSION_UNKNOWN")
 isolation_cases("unknown reason", True, "NOT_APPLIED", "NEW_REASON")
 isolation_cases("unknown state", False, "QUARANTINED", None)
+isolation_cases("null reason pending", True, "PENDING_REDEPLOY", None)
 case("isolation --organization --project", [E, "isolation", "-o", "my-org", "-p", "my-project", "--environment", "my-env"],
      fixtures=isolation_fx(True, "APPLIED", None))
-case("isolation unknown environment", [E, "isolation", "-e", "nope"])
+ERRORS_ON_STDERR = {"exit": 1, "stdout": ""}
+case("isolation unknown environment", [E, "isolation", "-e", "nope"], expect=ERRORS_ON_STDERR)
+case("isolation --json unknown environment", [E, "isolation", "-e", "nope", "--json"], expect=ERRORS_ON_STDERR)
 case("isolation no --environment", [E, "isolation"])
 case("isolation unknown project", [E, "isolation", "-e", "my-env", "-p", "nope"])
-case("isolation list api error", [E, "isolation", "-e", "my-env"], fixtures=[err("GET", "/project/proj-1/environment")])
+case("isolation list api error", [E, "isolation", "-e", "my-env"], fixtures=[err("GET", "/project/proj-1/environment")], expect=ERRORS_ON_STDERR)
 case("isolation api error 403", [E, "isolation", "-e", "my-env"],
-     fixtures=[err("GET", ISOLATION_PATH, 403, {"status": 403, "detail": "you can't read this environment"})])
+     fixtures=[err("GET", ISOLATION_PATH, 403, {"status": 403, "detail": "you can't read this environment"})],
+     expect=ERRORS_ON_STDERR)
 case("isolation api error 404", [E, "isolation", "-e", "my-env"],
-     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})])
+     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})],
+     expect=ERRORS_ON_STDERR)
 case("isolation --json api error", [E, "isolation", "-e", "my-env", "--json"],
-     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})])
+     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})],
+     expect=ERRORS_ON_STDERR)
 case("isolation extra args", [E, "isolation", "-e", "my-env", "false"], fixtures=isolation_fx(True, "APPLIED", None))
 case("isolation unknown flag", [E, "isolation", "--nope"])
 case("isolation help", [E, "isolation", "--help"])

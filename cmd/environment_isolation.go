@@ -52,40 +52,40 @@ var environmentIsolationCmd = &cobra.Command{
 
 		tokenType, token, err := utils.GetAccessToken(false)
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnErrorToStderr(err)
 			os.Exit(1)
 		}
 
 		client := utils.GetQoveryClient(tokenType, token)
 		_, projectId, err := getOrganizationProjectContextResourcesIds(client)
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnErrorToStderr(err)
 			os.Exit(1)
 		}
 
 		environments, _, err := client.EnvironmentsAPI.ListEnvironment(context.Background(), projectId).Execute()
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnErrorToStderr(err)
 			os.Exit(1)
 		}
 
 		env := utils.FindByEnvironmentName(environments.GetResults(), environmentName)
 		if env == nil {
-			utils.PrintlnError(fmt.Errorf("environment %s not found", environmentName))
-			utils.PrintlnInfo("You can list all environments with: qovery environment list")
+			utils.PrintlnErrorToStderr(fmt.Errorf("environment %s not found", environmentName))
+			utils.PrintlnInfoToStderr("You can list all environments with: qovery environment list")
 			os.Exit(1)
 		}
 
 		status, err := getNetworkIsolationStatus(client, env.Id)
 		if err != nil {
-			utils.PrintlnError(utils.WithAPIErrorDetail(err))
+			utils.PrintlnErrorToStderr(utils.WithAPIErrorDetail(err))
 			os.Exit(1)
 		}
 
 		if jsonFlag {
 			j, err := json.Marshal(status)
 			if err != nil {
-				utils.PrintlnError(err)
+				utils.PrintlnErrorToStderr(err)
 				os.Exit(1)
 			}
 			utils.Println(string(j))
@@ -136,7 +136,10 @@ func renderNetworkIsolationStatus(status networkIsolationStatus) string {
 		state = "this CLI version doesn't know this state: run qovery upgrade"
 	}
 
-	why := "the last deploy or restart applied every rule."
+	why := "no reason given."
+	if status.Reason == nil && status.State == "APPLIED" {
+		why = "the last deploy or restart applied every rule."
+	}
 	if status.Reason != nil {
 		sentence, known := networkIsolationReasonSentences[*status.Reason]
 		if !known {

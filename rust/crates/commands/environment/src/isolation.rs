@@ -1,13 +1,13 @@
 //! `environment isolation` (`cmd/environment_isolation.go`).
 
-use crate::fail;
 use qovery_api::models::{Environment, null_as_default};
 use qovery_api::{Client, Method};
 use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
 use qovery_core::find::find_by_name;
 use qovery_core::resources::organization_project_ids;
-use qovery_core::{check_error, client, exit, telemetry};
+use qovery_core::{client, exit, telemetry};
 use qovery_log::gofmt::go_json;
+use qovery_log::{println_error_to_stderr, println_info_to_stderr};
 use qovery_services::path_escape;
 use serde::Deserialize;
 use serde_json::Value;
@@ -69,7 +69,10 @@ pub(crate) fn render_network_isolation_status(status: &NetworkIsolationStatus) -
     let state = state_words(&status.state)
         .unwrap_or("this CLI version doesn't know this state: run qovery upgrade");
     let why = match &status.reason {
-        None => "the last deploy or restart applied every rule.".to_string(),
+        None if status.state == "APPLIED" => {
+            "the last deploy or restart applied every rule.".to_string()
+        }
+        None => "no reason given.".to_string(),
         Some(reason) => format!(
             "{} ({reason})",
             reason_sentence(reason)
@@ -137,31 +140,37 @@ pub(crate) fn isolation() -> Command {
 
 fn run_isolation(ctx: &Ctx) {
     telemetry::capture(ctx);
-    let client = check_error(client::get_client());
-    let (_, project_id) = check_error(organization_project_ids(
+    let client = match client::get_client() {
+        Ok(c) => c,
+        Err(e) => fail_stderr(e),
+    };
+    let (_, project_id) = match organization_project_ids(
         &client,
         &ctx.string("organization"),
         &ctx.string("project"),
-    ));
+    ) {
+        Ok(ids) => ids,
+        Err(e) => fail_stderr(e),
+    };
 
     let environments: Vec<Environment> = match client.list(&format!(
         "/project/{}/environment",
         path_escape(&project_id)
     )) {
         Ok(v) => v,
-        Err(e) => fail(e),
+        Err(e) => fail_stderr(e),
     };
 
     let environment_name = ctx.string("environment");
     let Some(env) = find_by_name(&environments, &environment_name) else {
-        qovery_log::println_error(format!("environment {environment_name} not found"));
-        qovery_log::println_info("You can list all environments with: qovery environment list");
+        println_error_to_stderr(format!("environment {environment_name} not found"));
+        println_info_to_stderr("You can list all environments with: qovery environment list");
         exit(1);
     };
 
     let status = match get_network_isolation_status(&client, &env.id) {
         Ok(status) => status,
-        Err(e) => fail(e),
+        Err(e) => fail_stderr(e),
     };
 
     if ctx.bool("json") {
@@ -169,6 +178,11 @@ fn run_isolation(ctx: &Ctx) {
         return;
     }
     qovery_log::println(render_network_isolation_status(&status));
+}
+
+fn fail_stderr(e: impl std::fmt::Display) -> ! {
+    println_error_to_stderr(e);
+    exit(1)
 }
 
 #[cfg(test)]
@@ -269,6 +283,24 @@ mod tests {
             render_network_isolation_status(&status(true, "PENDING_REDEPLOY", Some("NEW_REASON"))),
             "Network isolation: on\nStatus: waiting for a redeploy (PENDING_REDEPLOY)\nWhy: this CLI version doesn't know this reason: run qovery upgrade (NEW_REASON)"
         );
+    }
+
+    #[test]
+    fn renders_null_reason_without_applied() {
+        for (state, words) in [
+            ("PENDING_REDEPLOY", "waiting for a redeploy"),
+            ("NOT_APPLIED", "not applied"),
+            ("UNKNOWN", "unknown"),
+            (
+                "QUARANTINED",
+                "this CLI version doesn't know this state: run qovery upgrade",
+            ),
+        ] {
+            assert_eq!(
+                render_network_isolation_status(&status(true, state, None)),
+                format!("Network isolation: on\nStatus: {words} ({state})\nWhy: no reason given.")
+            );
+        }
     }
 
     #[test]

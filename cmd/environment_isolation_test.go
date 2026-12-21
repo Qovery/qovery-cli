@@ -48,6 +48,10 @@ func TestRenderNetworkIsolationStatusStates(t *testing.T) {
 		"QUARANTINED":      "this CLI version doesn't know this state: run qovery upgrade",
 	}
 	require.Len(t, qovery.AllowedEnvironmentNetworkIsolationStateEnumEnumValues, len(states)-1)
+	for _, state := range qovery.AllowedEnvironmentNetworkIsolationStateEnumEnumValues {
+		_, ok := states[string(state)]
+		require.True(t, ok, "no expected words for %s", state)
+	}
 	for state, words := range states {
 		t.Run(state, func(t *testing.T) {
 			got := renderNetworkIsolationStatus(networkIsolationStatus{Isolated: false, State: state, Reason: reasonPtr("ISOLATION_OFF")})
@@ -59,6 +63,21 @@ func TestRenderNetworkIsolationStatusStates(t *testing.T) {
 func TestRenderNetworkIsolationStatusNullReason(t *testing.T) {
 	got := renderNetworkIsolationStatus(networkIsolationStatus{Isolated: true, State: "APPLIED"})
 	assert.Equal(t, "Network isolation: on\nStatus: applied (APPLIED)\nWhy: the last deploy or restart applied every rule.", got)
+}
+
+func TestRenderNetworkIsolationStatusNullReasonWithoutApplied(t *testing.T) {
+	states := map[string]string{
+		"PENDING_REDEPLOY": "waiting for a redeploy",
+		"NOT_APPLIED":      "not applied",
+		"UNKNOWN":          "unknown",
+		"QUARANTINED":      "this CLI version doesn't know this state: run qovery upgrade",
+	}
+	for state, words := range states {
+		t.Run(state, func(t *testing.T) {
+			got := renderNetworkIsolationStatus(networkIsolationStatus{Isolated: true, State: state})
+			assert.Equal(t, "Network isolation: on\nStatus: "+words+" ("+state+")\nWhy: no reason given.", got)
+		})
+	}
 }
 
 func TestRenderNetworkIsolationStatusUnknownReason(t *testing.T) {

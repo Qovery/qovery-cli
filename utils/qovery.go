@@ -94,9 +94,8 @@ func GetQoveryClient(tokenType AccessTokenType, token AccessToken) *qovery.APICl
 
 type acceptOverrideKey struct{}
 
-// WithAccept makes a call of a GetQoveryClient client made with ctx send accept as its Accept header.
-// The generated client sends application/json whenever the spec lists it, and the API answers
-// 406 to it on the YAML endpoints (kubeconfig, installation Helm values).
+// WithAccept returns a context that sets the Accept header to accept on the GetQoveryClient calls made with it.
+// The generated client picks application/json whenever the spec lists it; the YAML endpoints answer 406 to it.
 func WithAccept(ctx context.Context, accept string) context.Context {
 	return context.WithValue(ctx, acceptOverrideKey{}, accept)
 }

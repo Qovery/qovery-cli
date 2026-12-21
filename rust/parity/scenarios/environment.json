@@ -3376,6 +3376,49 @@
    ]
   },
   {
+   "name": "isolation null reason pending",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json null reason pending",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
    "name": "isolation --organization --project",
    "args": [
     "environment",
@@ -3407,7 +3450,25 @@
     "isolation",
     "-e",
     "nope"
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation --json unknown environment",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "nope",
+    "--json"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
   },
   {
    "name": "isolation no --environment",
@@ -3444,7 +3505,11 @@
       "message": "boom"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
   },
   {
    "name": "isolation api error 403",
@@ -3464,7 +3529,11 @@
       "detail": "you can't read this environment"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
   },
   {
    "name": "isolation api error 404",
@@ -3484,7 +3553,11 @@
       "detail": "environment not found"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
   },
   {
    "name": "isolation --json api error",
@@ -3505,7 +3578,11 @@
       "detail": "environment not found"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
   },
   {
    "name": "isolation extra args",
