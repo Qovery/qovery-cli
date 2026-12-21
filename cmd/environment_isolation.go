@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -40,7 +41,7 @@ var networkIsolationReasonSentences = map[string]string{
 	"SETTINGS_CHANGED":       "the settings changed since the last deploy or restart: redeploy the environment to apply them",
 	"LAST_DEPLOYMENT_FAILED": "the last deploy or restart failed: redeploy the environment to apply isolation",
 	"ENGINE_OUTDATED":        "the last deploy ran on an engine that doesn't apply isolation: update the engine, then redeploy (the deployment log says how)",
-	"ENGINE_VERSION_UNKNOWN": "Qovery can't compare the engine version of the last deploy",
+	"ENGINE_VERSION_UNKNOWN": "Qovery can't compare the engine version of the last deploy: redeploy the environment once its cluster runs a released engine version",
 }
 
 var environmentIsolationCmd = &cobra.Command{
@@ -97,30 +98,36 @@ var environmentIsolationCmd = &cobra.Command{
 }
 
 func getNetworkIsolationStatus(client *qovery.APIClient, environmentId string) (networkIsolationStatus, error) {
-	status, res, err := client.EnvironmentMainCallsAPI.GetEnvironmentNetworkIsolationStatus(context.Background(), environmentId).Execute()
+	_, res, err := client.EnvironmentMainCallsAPI.GetEnvironmentNetworkIsolationStatus(context.Background(), environmentId).Execute()
 	if err != nil {
-		return lenientNetworkIsolationStatus(res, err)
+		// A 200 the generated client refused (a state or reason it doesn't know) still goes through the lenient decode.
+		var openAPIError *qovery.GenericOpenAPIError
+		if res == nil || res.StatusCode != http.StatusOK || !errors.As(err, &openAPIError) {
+			return networkIsolationStatus{}, err
+		}
 	}
-	if status == nil {
-		return networkIsolationStatus{}, errNoNetworkIsolationStatus
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return networkIsolationStatus{}, err
 	}
-	result := networkIsolationStatus{Isolated: status.Isolated, State: string(status.State)}
-	if reason := status.Reason.Get(); reason != nil {
-		value := string(*reason)
-		result.Reason = &value
-	}
-	return result, nil
+	return decodeNetworkIsolationStatus(body)
 }
 
-// lenientNetworkIsolationStatus decodes a 200 body the generated client refused (a state or reason it doesn't know).
-func lenientNetworkIsolationStatus(res *http.Response, err error) (networkIsolationStatus, error) {
-	var openAPIError *qovery.GenericOpenAPIError
-	if res == nil || res.StatusCode != http.StatusOK || !errors.As(err, &openAPIError) {
-		return networkIsolationStatus{}, err
+// decodeNetworkIsolationStatus takes only a JSON object with a non-null isolated and state, keys matched exactly.
+func decodeNetworkIsolationStatus(body []byte) (networkIsolationStatus, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields == nil {
+		return networkIsolationStatus{}, errNoNetworkIsolationStatus
 	}
-	var status networkIsolationStatus
-	if json.Unmarshal(openAPIError.Body(), &status) != nil {
-		return networkIsolationStatus{}, err
+	var isolated *bool
+	var state *string
+	if json.Unmarshal(fields["isolated"], &isolated) != nil || isolated == nil ||
+		json.Unmarshal(fields["state"], &state) != nil || state == nil {
+		return networkIsolationStatus{}, errNoNetworkIsolationStatus
+	}
+	status := networkIsolationStatus{Isolated: *isolated, State: *state}
+	if reason, given := fields["reason"]; given && json.Unmarshal(reason, &status.Reason) != nil {
+		return networkIsolationStatus{}, errNoNetworkIsolationStatus
 	}
 	return status, nil
 }

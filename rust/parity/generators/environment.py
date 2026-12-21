@@ -407,6 +407,10 @@ case("isolation api error 404", [E, "isolation", "-e", "my-env"],
 case("isolation --json api error", [E, "isolation", "-e", "my-env", "--json"],
      fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})],
      expect=ERRORS_ON_STDERR)
+for label, body in [("array", [True, "APPLIED", None]), ("empty object", {}),
+                    ("no isolated", {"state": "APPLIED", "reason": None}), ("no state", {"isolated": True, "reason": None})]:
+    case("isolation malformed status " + label, [E, "isolation", "-e", "my-env"],
+         fixtures=[{"method": "GET", "path": ISOLATION_PATH, "status": 200, "body": body}], expect=ERRORS_ON_STDERR)
 case("isolation extra args", [E, "isolation", "-e", "my-env", "false"], fixtures=isolation_fx(True, "APPLIED", None))
 case("isolation unknown flag", [E, "isolation", "--nope"])
 case("isolation help", [E, "isolation", "--help"])
