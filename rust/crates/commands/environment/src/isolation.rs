@@ -1,6 +1,6 @@
 //! `environment isolation` (`cmd/environment_isolation.go`).
 
-use qovery_api::models::{Environment, null_as_default};
+use qovery_api::models::Environment;
 use qovery_api::{Client, Method};
 use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
 use qovery_core::find::find_by_name;
@@ -9,17 +9,13 @@ use qovery_core::{client, exit, telemetry};
 use qovery_log::gofmt::go_json;
 use qovery_log::{println_error_to_stderr, println_info_to_stderr};
 use qovery_services::path_escape;
-use serde::Deserialize;
 use serde_json::Value;
 
 /// Go `networkIsolationStatus`: state and reason as plain strings, so a value newer than this CLI still prints.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct NetworkIsolationStatus {
-    #[serde(default, deserialize_with = "null_as_default")]
     pub isolated: bool,
-    #[serde(default, deserialize_with = "null_as_default")]
     pub state: String,
-    #[serde(default)]
     pub reason: Option<String>,
 }
 
@@ -58,7 +54,9 @@ fn reason_sentence(reason: &str) -> Option<&'static str> {
         "ENGINE_OUTDATED" => {
             "the last deploy ran on an engine that doesn't apply isolation: update the engine, then redeploy (the deployment log says how)"
         }
-        "ENGINE_VERSION_UNKNOWN" => "Qovery can't compare the engine version of the last deploy",
+        "ENGINE_VERSION_UNKNOWN" => {
+            "Qovery can't compare the engine version of the last deploy: redeploy the environment once its cluster runs a released engine version"
+        }
         _ => return None,
     })
 }
@@ -98,14 +96,27 @@ fn network_isolation_status_json(status: &NetworkIsolationStatus) -> String {
     )
 }
 
-/// Go `lenientNetworkIsolationStatus`: a 200 body decodes whatever its content type, `null` or empty is no status.
+/// Go `decodeNetworkIsolationStatus`: only a JSON object with a non-null `isolated` and `state`, whatever the content type.
 fn decode_network_isolation_status(body: &[u8]) -> Result<NetworkIsolationStatus, String> {
-    if body.is_empty() {
-        return Err(NO_NETWORK_ISOLATION_STATUS.to_string());
-    }
-    serde_json::from_slice::<Option<NetworkIsolationStatus>>(body)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| NO_NETWORK_ISOLATION_STATUS.to_string())
+    let no_status = || NO_NETWORK_ISOLATION_STATUS.to_string();
+    let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(body) else {
+        return Err(no_status());
+    };
+    let (Some(Value::Bool(isolated)), Some(Value::String(state))) =
+        (fields.get("isolated"), fields.get("state"))
+    else {
+        return Err(no_status());
+    };
+    let reason = match fields.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(reason)) => Some(reason.clone()),
+        Some(_) => return Err(no_status()),
+    };
+    Ok(NetworkIsolationStatus {
+        isolated: *isolated,
+        state: state.clone(),
+        reason,
+    })
 }
 
 /// Go `getNetworkIsolationStatus`; an API error carries its `detail` (`utils.WithAPIErrorDetail`).
@@ -228,7 +239,7 @@ mod tests {
         ),
         (
             "ENGINE_VERSION_UNKNOWN",
-            "Qovery can't compare the engine version of the last deploy",
+            "Qovery can't compare the engine version of the last deploy: redeploy the environment once its cluster runs a released engine version",
         ),
     ];
 
@@ -322,6 +333,10 @@ mod tests {
                 r#"{"isolated":true,"state":"QUARANTINED","reason":null}"#,
                 status(true, "QUARANTINED", None),
             ),
+            (
+                r#"{"isolated":false,"state":"NOT_APPLIED"}"#,
+                status(false, "NOT_APPLIED", None),
+            ),
         ];
         for (body, want) in cases {
             assert_eq!(decode_network_isolation_status(body.as_bytes()), Ok(want));
@@ -329,8 +344,19 @@ mod tests {
     }
 
     #[test]
-    fn empty_or_null_body_is_no_status() {
-        for body in ["", "null"] {
+    fn empty_null_or_incomplete_body_is_no_status() {
+        for body in [
+            "",
+            "null",
+            r#"[true,"APPLIED",null]"#,
+            "{}",
+            r#"{"state":"APPLIED","reason":null}"#,
+            r#"{"isolated":true,"reason":null}"#,
+            r#"{"isolated":null,"state":"APPLIED"}"#,
+            r#"{"Isolated":true,"State":"APPLIED"}"#,
+            r#"{"isolated":"yes","state":"APPLIED","reason":null}"#,
+            r#"{"isolated":true,"state":"APPLIED","reason":3}"#,
+        ] {
             assert_eq!(
                 decode_network_isolation_status(body.as_bytes()),
                 Err(NO_NETWORK_ISOLATION_STATUS.to_string())

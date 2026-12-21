@@ -3585,6 +3585,100 @@
    }
   },
   {
+   "name": "isolation malformed status array",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": [
+      true,
+      "APPLIED",
+      null
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status empty object",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status no isolated",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status no state",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "reason": null
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
    "name": "isolation extra args",
    "args": [
     "environment",

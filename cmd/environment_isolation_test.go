@@ -26,7 +26,7 @@ func TestRenderNetworkIsolationStatusReasons(t *testing.T) {
 		"SETTINGS_CHANGED":       "the settings changed since the last deploy or restart: redeploy the environment to apply them",
 		"LAST_DEPLOYMENT_FAILED": "the last deploy or restart failed: redeploy the environment to apply isolation",
 		"ENGINE_OUTDATED":        "the last deploy ran on an engine that doesn't apply isolation: update the engine, then redeploy (the deployment log says how)",
-		"ENGINE_VERSION_UNKNOWN": "Qovery can't compare the engine version of the last deploy",
+		"ENGINE_VERSION_UNKNOWN": "Qovery can't compare the engine version of the last deploy: redeploy the environment once its cluster runs a released engine version",
 	}
 	require.Len(t, reasons, len(qovery.AllowedEnvironmentNetworkIsolationReasonEnumEnumValues))
 	for _, reason := range qovery.AllowedEnvironmentNetworkIsolationReasonEnumEnumValues {
@@ -109,6 +109,7 @@ func TestGetNetworkIsolationStatusDecodes(t *testing.T) {
 		{"null reason", `{"isolated":true,"state":"APPLIED","reason":null}`, networkIsolationStatus{Isolated: true, State: "APPLIED"}},
 		{"unknown reason", `{"isolated":false,"state":"NOT_APPLIED","reason":"NEW_REASON"}`, networkIsolationStatus{Isolated: false, State: "NOT_APPLIED", Reason: reasonPtr("NEW_REASON")}},
 		{"unknown state", `{"isolated":true,"state":"QUARANTINED","reason":null}`, networkIsolationStatus{Isolated: true, State: "QUARANTINED"}},
+		{"no reason key", `{"isolated":false,"state":"NOT_APPLIED"}`, networkIsolationStatus{Isolated: false, State: "NOT_APPLIED"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -125,16 +126,23 @@ func TestGetNetworkIsolationStatusKeepsAPIErrors(t *testing.T) {
 	assert.Equal(t, "404 Not Found", err.Error())
 }
 
-func TestGetNetworkIsolationStatusEmptyBody(t *testing.T) {
-	for _, body := range []string{"", "null"} {
+func TestGetNetworkIsolationStatusEmptyNullOrIncompleteBody(t *testing.T) {
+	bodies := []string{
+		"",
+		"null",
+		`[true,"APPLIED",null]`,
+		"{}",
+		`{"state":"APPLIED","reason":null}`,
+		`{"isolated":true,"reason":null}`,
+		`{"isolated":null,"state":"APPLIED"}`,
+		`{"Isolated":true,"State":"APPLIED"}`,
+		`{"isolated":"yes","state":"APPLIED","reason":null}`,
+		`{"isolated":true,"state":"APPLIED","reason":3}`,
+	}
+	for _, body := range bodies {
 		_, err := networkIsolationStatusFromServer(t, http.StatusOK, body)
 		assert.Equal(t, errNoNetworkIsolationStatus, err, "body %q", body)
 	}
-}
-
-func TestGetNetworkIsolationStatusKeepsUndecodableBodies(t *testing.T) {
-	_, err := networkIsolationStatusFromServer(t, http.StatusOK, `{"isolated":"yes","state":"APPLIED","reason":null}`)
-	require.Error(t, err)
 }
 
 func TestNetworkIsolationStatusJSON(t *testing.T) {
