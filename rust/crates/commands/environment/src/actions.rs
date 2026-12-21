@@ -2,13 +2,14 @@
 //! (`cmd/environment_{cancel,clone,delete,deploy,list,redeploy,statuses,stop,update}.go`).
 
 use crate::deploy_request::parse_deploy_all_request;
+use crate::isolation::{get_network_isolation_status, render_network_isolation_status};
 use crate::{fail, ope_flags};
 use chrono::DateTime;
 use qovery_api::models::{
     Application, Container, Environment, EnvironmentStatus, EnvironmentStatuses, Helm, Job,
 };
 use qovery_api::{Client, Method};
-use qovery_cobra::{Command, Ctx, Flag};
+use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
 use qovery_core::find::find_by_name;
 use qovery_core::resources::{
     environment_id_from_flags_or_exit, ids_from_flags, organization_project_ids, project_id,
@@ -86,6 +87,7 @@ fn run_cancel(ctx: &Ctx) {
 pub(crate) fn clone() -> Command {
     Command::new("clone")
         .short("Clone an environment")
+        .long("Clone an environment. The clone keeps the source environment's network isolation setting and open ports, even on another cluster. Check it with: qovery environment isolation")
         .flag(Flag::string("organization", "Organization Name").short('o'))
         .flag(Flag::string("project", "Project Name").short('p'))
         .flag(Flag::string("environment", "Environment Name to clone").short('e'))
@@ -852,6 +854,7 @@ fn go_environment_statuses(v: &Value) -> Value {
 pub(crate) fn update() -> Command {
     Command::new("update")
         .short("Update an environment")
+        .args(ArgsRule::NoArgs)
         .flag(Flag::string("organization", "Organization Name").short('o'))
         .flag(Flag::string("project", "Project Name").short('p'))
         .flag(Flag::string("environment", "Environment Name").short('e'))
@@ -860,7 +863,36 @@ pub(crate) fn update() -> Command {
             "type",
             "Change Environment Type (DEVELOPMENT|STAGING|PRODUCTION)",
         ))
+        .flag(Flag::bool(
+            "isolated",
+            "Network isolation of the environment (--isolated=true|false), applied at the next deploy or restart",
+        ))
         .run(run_update)
+}
+
+/// Go `environmentEditRequest`: always `name` and `mode` (the API refuses an edit without a name, and stores
+/// DEVELOPMENT when mode is absent). Without `new_type`, the stored mode is kept, PREVIEW included.
+fn environment_edit_body(
+    env: &Environment,
+    new_name: &str,
+    new_type: &str,
+    isolated: Option<bool>,
+) -> Value {
+    let name = if new_name.is_empty() {
+        env.name.as_str()
+    } else {
+        new_name
+    };
+    let mode = if new_type.is_empty() {
+        env.mode.as_str()
+    } else {
+        get_environment_type(new_type)
+    };
+    let mut body = json!({"name": name, "mode": mode});
+    if let Some(isolated) = isolated {
+        body["isolated"] = Value::Bool(isolated);
+    }
+    body
 }
 
 /// `getEnvironmentType`: `CreateEnvironmentModeEnum`, DEVELOPMENT by default.
@@ -893,28 +925,29 @@ fn run_update(ctx: &Ctx) {
         exit(1);
     };
 
-    let mut name = env.name.clone();
-    let mut mode = get_environment_type(&env.mode);
-    let new_name = ctx.string("name");
-    if !new_name.is_empty() {
-        name = new_name;
-    }
-    let environment_type = ctx.string("type");
-    if !environment_type.is_empty() {
-        mode = get_environment_type(&environment_type);
-    }
-
-    let body = json!({"name": name, "mode": mode});
+    let isolated = ctx.changed("isolated").then(|| ctx.bool("isolated"));
+    let body = environment_edit_body(env, &ctx.string("name"), &ctx.string("type"), isolated);
     if let Err(e) = client.execute(
         Method::PUT,
         &format!("/environment/{}", path_escape(&env.id)),
         &[],
         Some(&body),
     ) {
-        fail(e);
+        fail(qovery_api::with_api_error_detail(&e.message, &e.body));
     }
 
     qovery_log::println("Environment is updated!");
+
+    if isolated.is_none() {
+        return;
+    }
+    match get_network_isolation_status(&client, &env.id) {
+        Ok(status) => qovery_log::println(render_network_isolation_status(&status)),
+        Err(e) => qovery_log::println_info(format!(
+            "Network isolation status unavailable: {e}. Check it with: qovery environment isolation -e {}",
+            body["name"].as_str().unwrap_or_default()
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -938,6 +971,60 @@ mod tests {
         assert_eq!(
             split_service_name_and_version("app:"),
             ("app".to_string(), Some(String::new()))
+        );
+    }
+
+    fn env_with_mode(mode: &str) -> Environment {
+        Environment {
+            name: "my-env".to_string(),
+            mode: mode.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn edit_body_isolated() {
+        let env = env_with_mode("STAGING");
+        assert!(
+            environment_edit_body(&env, "", "", None)
+                .get("isolated")
+                .is_none()
+        );
+        assert_eq!(
+            environment_edit_body(&env, "", "", Some(false))["isolated"],
+            json!(false)
+        );
+        assert_eq!(
+            environment_edit_body(&env, "", "", Some(true))["isolated"],
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn edit_body_keeps_stored_mode() {
+        for mode in ["DEVELOPMENT", "STAGING", "PRODUCTION", "PREVIEW"] {
+            let env = env_with_mode(mode);
+            for isolated in [None, Some(true), Some(false)] {
+                let body = environment_edit_body(&env, "", "", isolated);
+                assert_eq!(body["mode"], json!(mode));
+                assert_eq!(body["name"], json!("my-env"));
+            }
+        }
+    }
+
+    #[test]
+    fn edit_body_flags() {
+        let env = env_with_mode("PREVIEW");
+        let renamed = environment_edit_body(&env, "new-name", "", Some(true));
+        assert_eq!(renamed["name"], json!("new-name"));
+        assert_eq!(renamed["mode"], json!("PREVIEW"));
+
+        let retyped = environment_edit_body(&env, "", "production", None);
+        assert_eq!(retyped, json!({"name": "my-env", "mode": "PRODUCTION"}));
+
+        assert_eq!(
+            environment_edit_body(&env, "", "preview", None)["mode"],
+            json!("DEVELOPMENT")
         );
     }
 

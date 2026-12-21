@@ -15,6 +15,7 @@ import (
 var environmentCloneCmd = &cobra.Command{
 	Use:   "clone",
 	Short: "Clone an environment",
+	Long:  "Clone an environment. The clone keeps the source environment's network isolation setting and open ports, even on another cluster. Check it with: qovery environment isolation",
 	Run: func(cmd *cobra.Command, args []string) {
 		utils.Capture(cmd)
 
