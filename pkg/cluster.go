@@ -14,7 +14,7 @@ func GetKubeconfigByClusterId(clusterId string, readOnly bool) string {
 	qoveryClient := GetQoveryClientInstance()
 
 	request := qoveryClient.ClustersAPI.GetClusterKubeconfig(
-		context.Background(),
+		utils.WithAccept(context.Background(), "application/x-yaml"),
 		"00000000-0000-0000-000000000000",
 		clusterId,
 	).WithTokenFromCli(true)

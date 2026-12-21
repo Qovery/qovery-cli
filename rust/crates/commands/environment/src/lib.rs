@@ -6,6 +6,7 @@
 //! * [`deployment_log`]: port of `pkg/deployment_log.go` (filters / rendering of deployment log lines)
 //! * [`treeprint`]: port of `github.com/xlab/treeprint` (output of `deployment explain`)
 //! * [`env`]: `env ...` and `external-secret ...`
+//! * [`isolation`]: `isolation`, the network isolation status
 //! * [`stage`]: `stage create|delete|edit|list|move|skip|unskip`
 
 mod actions;
@@ -13,6 +14,7 @@ mod deploy_request;
 mod deployment;
 pub mod deployment_log;
 mod env;
+mod isolation;
 mod stage;
 pub mod treeprint;
 
@@ -31,6 +33,7 @@ pub fn command() -> Command {
         .subcommand(deployment::command())
         .subcommand(env::env_command())
         .subcommand(env::external_secret_command())
+        .subcommand(isolation::isolation())
         .subcommand(actions::list())
         .subcommand(actions::redeploy())
         .subcommand(stage::command())
