@@ -210,7 +210,7 @@ func (service *SelfManagedClusterServiceImpl) findOrCreateCredentials(
 
 func (service *SelfManagedClusterServiceImpl) GetInstallationHelmValues(organizationId string, clusterId string) (*string, error) {
 	clusterHelmValuesContent, resp, err := service.client.ClustersAPI.GetInstallationHelmValues(
-		context.Background(),
+		utils.WithAccept(context.Background(), "application/x-yaml"),
 		organizationId,
 		clusterId,
 	).Execute()

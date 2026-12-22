@@ -173,6 +173,37 @@ func TestGetInstallationHelmValues(t *testing.T) {
 		assert.Nil(t, err)
 		assert.NotNil(t, content)
 	})
+	t.Run("Should ask the API for YAML", func(t *testing.T) {
+		httpmock.Activate()
+		defer httpmock.DeactivateAndReset()
+
+		// mocks
+		organization := mockOrganization.CreateTestOrganization()
+		var cluster = mockCluster.CreateTestCluster(organization)
+		var accept string
+		httpmock.RegisterResponder("GET", fmt.Sprint("https://api.qovery.com/organization/", organization.Id, "/cluster/", cluster.Id, "/installationHelmValues"),
+			func(req *http.Request) (*http.Response, error) {
+				accept = req.Header.Get("Accept")
+				return httpmock.NewStringResponse(200, "qovery:\n"), nil
+			})
+
+		// given
+		service := NewSelfManagedClusterService(
+			utils.GetQoveryClient("Fake token type", "Fake token"),
+			nil,
+			nil,
+			nil,
+			promptuifactory.NewPromptUiFactoryMock(map[string]bool{}, map[string]string{}),
+		)
+
+		// when
+		var content, err = service.GetInstallationHelmValues(organization.Id, cluster.Id)
+
+		// then
+		assert.Nil(t, err)
+		assert.Equal(t, "application/x-yaml", accept)
+		assert.Equal(t, "qovery:\n", *content)
+	})
 }
 
 func TestGetBaseHelmValuesContent(t *testing.T) {

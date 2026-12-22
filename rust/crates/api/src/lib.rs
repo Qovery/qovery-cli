@@ -459,8 +459,8 @@ impl Client {
         self.send_accept(method, path, query, body, "application/json")
     }
 
-    /// [`Client::send`] with the `Accept` header of the endpoint: the Go generated client sends the media type
-    /// the OpenAPI spec declares (`application/x-yaml` for the kubeconfig, ...), and the API answers
+    /// [`Client::send`] with the `Accept` header of the endpoint: the Go CLI sends the media type the
+    /// endpoint serves (`application/x-yaml` for the kubeconfig, ...), and the API answers
     /// `406 Not Acceptable` to `application/json` there.
     pub fn send_accept(
         &self,

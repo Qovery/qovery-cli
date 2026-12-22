@@ -326,6 +326,59 @@ case("update api error", [E, "update", "-e", "my-env"], fixtures=[err("PUT", "/e
 case("update list api error", [E, "update", "-e", "my-env"], fixtures=[err("GET", "/project/proj-1/environment")])
 case("update unknown project", [E, "update", "-e", "my-env", "-p", "nope"])
 
+# isolation
+ISOLATION_PATH = "/environment/env-1/networkIsolationStatus"
+ISOLATION_REASONS = ["BASE_POLICY_ONLY", "ISOLATION_OFF", "KILL_SWITCH_ON", "CLUSTER_NOT_SUPPORTED", "ARGOCD_DISCOVERED",
+                     "NEVER_DEPLOYED", "SETTINGS_CHANGED", "LAST_DEPLOYMENT_FAILED", "ENGINE_OUTDATED", "ENGINE_VERSION_UNKNOWN"]
+
+def isolation_fx(isolated, state, reason):
+    return [{"method": "GET", "path": ISOLATION_PATH, "status": 200,
+             "body": {"isolated": isolated, "state": state, "reason": reason}}]
+
+def isolation_cases(label, isolated, state, reason):
+    case("isolation " + label, [E, "isolation", "-e", "my-env"], fixtures=isolation_fx(isolated, state, reason))
+    case("isolation --json " + label, [E, "isolation", "-e", "my-env", "--json"], fixtures=isolation_fx(isolated, state, reason))
+
+isolation_cases("applied", True, "APPLIED", None)
+for reason in ISOLATION_REASONS:
+    isolation_cases(reason, reason != "ISOLATION_OFF", "NOT_APPLIED", reason)
+isolation_cases("pending redeploy", True, "PENDING_REDEPLOY", "SETTINGS_CHANGED")
+isolation_cases("unknown state value", True, "UNKNOWN", "ENGINE_VERSION_UNKNOWN")
+isolation_cases("unknown reason", True, "NOT_APPLIED", "NEW_REASON")
+isolation_cases("unknown state", False, "QUARANTINED", None)
+isolation_cases("null reason pending", True, "PENDING_REDEPLOY", None)
+case("isolation --organization --project", [E, "isolation", "-o", "my-org", "-p", "my-project", "--environment", "my-env"],
+     fixtures=isolation_fx(True, "APPLIED", None))
+ERRORS_ON_STDERR = {"exit": 1, "stdout": ""}
+case("isolation unknown environment", [E, "isolation", "-e", "nope"], expect=ERRORS_ON_STDERR)
+case("isolation --json unknown environment", [E, "isolation", "-e", "nope", "--json"], expect=ERRORS_ON_STDERR)
+case("isolation no --environment", [E, "isolation"])
+case("isolation unknown project", [E, "isolation", "-e", "my-env", "-p", "nope"])
+case("isolation list api error", [E, "isolation", "-e", "my-env"], fixtures=[err("GET", "/project/proj-1/environment")], expect=ERRORS_ON_STDERR)
+case("isolation api error 403", [E, "isolation", "-e", "my-env"],
+     fixtures=[err("GET", ISOLATION_PATH, 403, {"status": 403, "detail": "you can't read this environment"})],
+     expect=ERRORS_ON_STDERR)
+case("isolation api error 404", [E, "isolation", "-e", "my-env"],
+     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})],
+     expect=ERRORS_ON_STDERR)
+case("isolation --json api error", [E, "isolation", "-e", "my-env", "--json"],
+     fixtures=[err("GET", ISOLATION_PATH, 404, {"status": 404, "detail": "environment not found"})],
+     expect=ERRORS_ON_STDERR)
+for label, body in [("array", [True, "APPLIED", None]), ("empty object", {}),
+                    ("no isolated", {"state": "APPLIED", "reason": None}), ("no state", {"isolated": True, "reason": None})]:
+    case("isolation malformed status " + label, [E, "isolation", "-e", "my-env"],
+         fixtures=[{"method": "GET", "path": ISOLATION_PATH, "status": 200, "body": body}], expect=ERRORS_ON_STDERR)
+case("isolation extra args", [E, "isolation", "-e", "my-env", "false"], fixtures=isolation_fx(True, "APPLIED", None))
+case("isolation unknown flag", [E, "isolation", "--nope"])
+case("isolation help", [E, "isolation", "--help"])
+
+ISOLATED_ENVIRONMENTS = [{"method": "GET", "path": "/project/proj-1/environment", "status": 200,
+                          "body": {"results": [dict(ENVIRONMENT, isolated=True, isolation_open_ports=[
+                              {"service_id": "app-1", "port": 8080, "protocol": "TCP"},
+                              {"service_id": "app-1", "port": 53, "protocol": "UDP"}])]}}]
+case("list isolated environment", [E, "list"], fixtures=ISOLATED_ENVIRONMENTS)
+case("list --json isolated environment", [E, "list", "--json"], fixtures=ISOLATED_ENVIRONMENTS)
+
 # deployment list
 case("deployment list", [E, "deployment", "list"])
 case("deployment list --json", [E, "deployment", "list", "--json"])

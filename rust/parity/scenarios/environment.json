@@ -2731,6 +2731,1093 @@
    ]
   },
   {
+   "name": "isolation applied",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json applied",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation BASE_POLICY_ONLY",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "BASE_POLICY_ONLY"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json BASE_POLICY_ONLY",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "BASE_POLICY_ONLY"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation ISOLATION_OFF",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": false,
+      "state": "NOT_APPLIED",
+      "reason": "ISOLATION_OFF"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json ISOLATION_OFF",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": false,
+      "state": "NOT_APPLIED",
+      "reason": "ISOLATION_OFF"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation KILL_SWITCH_ON",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "KILL_SWITCH_ON"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json KILL_SWITCH_ON",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "KILL_SWITCH_ON"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation CLUSTER_NOT_SUPPORTED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "CLUSTER_NOT_SUPPORTED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json CLUSTER_NOT_SUPPORTED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "CLUSTER_NOT_SUPPORTED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation ARGOCD_DISCOVERED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ARGOCD_DISCOVERED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json ARGOCD_DISCOVERED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ARGOCD_DISCOVERED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation NEVER_DEPLOYED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "NEVER_DEPLOYED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json NEVER_DEPLOYED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "NEVER_DEPLOYED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation SETTINGS_CHANGED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json SETTINGS_CHANGED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation LAST_DEPLOYMENT_FAILED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "LAST_DEPLOYMENT_FAILED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json LAST_DEPLOYMENT_FAILED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "LAST_DEPLOYMENT_FAILED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation ENGINE_OUTDATED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ENGINE_OUTDATED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json ENGINE_OUTDATED",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ENGINE_OUTDATED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation ENGINE_VERSION_UNKNOWN",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ENGINE_VERSION_UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json ENGINE_VERSION_UNKNOWN",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "ENGINE_VERSION_UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation pending redeploy",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json pending redeploy",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation unknown state value",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "UNKNOWN",
+      "reason": "ENGINE_VERSION_UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json unknown state value",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "UNKNOWN",
+      "reason": "ENGINE_VERSION_UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation unknown reason",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "NEW_REASON"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json unknown reason",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "NEW_REASON"
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation unknown state",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": false,
+      "state": "QUARANTINED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json unknown state",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": false,
+      "state": "QUARANTINED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation null reason pending",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --json null reason pending",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation --organization --project",
+   "args": [
+    "environment",
+    "isolation",
+    "-o",
+    "my-org",
+    "-p",
+    "my-project",
+    "--environment",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation unknown environment",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "nope"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation --json unknown environment",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "nope",
+    "--json"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation no --environment",
+   "args": [
+    "environment",
+    "isolation"
+   ]
+  },
+  {
+   "name": "isolation unknown project",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "-p",
+    "nope"
+   ]
+  },
+  {
+   "name": "isolation list api error",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation api error 403",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 403,
+     "body": {
+      "status": 403,
+      "detail": "you can't read this environment"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation api error 404",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 404,
+     "body": {
+      "status": 404,
+      "detail": "environment not found"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation --json api error",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 404,
+     "body": {
+      "status": 404,
+      "detail": "environment not found"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status array",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": [
+      true,
+      "APPLIED",
+      null
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status empty object",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status no isolated",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation malformed status no state",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "reason": null
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "isolation extra args",
+   "args": [
+    "environment",
+    "isolation",
+    "-e",
+    "my-env",
+    "false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "APPLIED",
+      "reason": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "isolation unknown flag",
+   "args": [
+    "environment",
+    "isolation",
+    "--nope"
+   ]
+  },
+  {
+   "name": "isolation help",
+   "args": [
+    "environment",
+    "isolation",
+    "--help"
+   ]
+  },
+  {
+   "name": "list isolated environment",
+   "args": [
+    "environment",
+    "list"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "env-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "name": "my-env",
+        "organization": {
+         "id": "org-1"
+        },
+        "project": {
+         "id": "proj-1"
+        },
+        "cloud_provider": {
+         "provider": "AWS",
+         "cluster": "us-east-2"
+        },
+        "mode": "DEVELOPMENT",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "isolated": true,
+        "isolation_open_ports": [
+         {
+          "service_id": "app-1",
+          "port": 8080,
+          "protocol": "TCP"
+         },
+         {
+          "service_id": "app-1",
+          "port": 53,
+          "protocol": "UDP"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "list --json isolated environment",
+   "args": [
+    "environment",
+    "list",
+    "--json"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "env-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "name": "my-env",
+        "organization": {
+         "id": "org-1"
+        },
+        "project": {
+         "id": "proj-1"
+        },
+        "cloud_provider": {
+         "provider": "AWS",
+         "cluster": "us-east-2"
+        },
+        "mode": "DEVELOPMENT",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "isolated": true,
+        "isolation_open_ports": [
+         {
+          "service_id": "app-1",
+          "port": 8080,
+          "protocol": "TCP"
+         },
+         {
+          "service_id": "app-1",
+          "port": 53,
+          "protocol": "UDP"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "deployment list",
    "args": [
     "environment",

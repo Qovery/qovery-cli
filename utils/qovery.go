@@ -86,9 +86,29 @@ func GetQoveryClient(tokenType AccessTokenType, token AccessToken) *qovery.APICl
 	conf.DefaultHeader["Authorization"] = GetAuthorizationHeaderValue(tokenType, token)
 	conf.Debug = variable.Verbose
 	conf.HTTPClient = &http.Client{
-		Timeout: time.Second * 60,
+		Timeout:   time.Second * 60,
+		Transport: acceptOverrideTransport{},
 	}
 	return qovery.NewAPIClient(conf)
+}
+
+type acceptOverrideKey struct{}
+
+// WithAccept returns a context that sets the Accept header to accept on the GetQoveryClient calls made with it.
+// The generated client picks application/json whenever the spec lists it; the YAML endpoints answer 406 to it.
+func WithAccept(ctx context.Context, accept string) context.Context {
+	return context.WithValue(ctx, acceptOverrideKey{}, accept)
+}
+
+type acceptOverrideTransport struct{}
+
+func (acceptOverrideTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if accept, ok := req.Context().Value(acceptOverrideKey{}).(string); ok {
+		req = req.Clone(req.Context())
+		req.Header.Set("Accept", accept)
+	}
+	// Read at call time, so tests that swap http.DefaultTransport (httpmock) still intercept.
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 func SelectRole(organization *Organization) (*Role, error) {
