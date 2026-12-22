@@ -11,9 +11,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var environmentIsolated bool
+
 var environmentUpdateCmd = &cobra.Command{
 	Use:   "update",
 	Short: "Update an environment",
+	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		utils.Capture(cmd)
 
@@ -46,30 +49,61 @@ var environmentUpdateCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		m := getEnvironmentType(string(env.Mode))
-		req := qovery.EnvironmentEditRequest{
-			Name: &env.Name,
-			Mode: &m,
+		var isolated *bool
+		if cmd.Flags().Changed("isolated") {
+			isolated = &environmentIsolated
 		}
-
-		if newEnvironmentName != "" {
-			req.Name = &newEnvironmentName
-		}
-
-		if environmentType != "" {
-			m = getEnvironmentType(environmentType)
-			req.Mode = &m
-		}
+		req := environmentEditRequest(env, newEnvironmentName, environmentType, isolated)
 
 		_, _, err = client.EnvironmentMainCallsAPI.EditEnvironment(context.Background(), env.Id).EnvironmentEditRequest(req).Execute()
 
 		if err != nil {
-			utils.PrintlnError(err)
+			utils.PrintlnError(utils.WithAPIErrorDetail(err))
 			os.Exit(1)
 		}
 
 		utils.Println("Environment is updated!")
+
+		if isolated == nil {
+			return
+		}
+		status, err := getNetworkIsolationStatus(client, env.Id)
+		if err != nil {
+			utils.PrintlnInfo(fmt.Sprintf("Network isolation status unavailable: %s. Check it with: %s", utils.WithAPIErrorDetail(err), environmentIsolationCommand(organizationName, projectName, req.GetName())))
+			return
+		}
+		utils.Println(renderNetworkIsolationStatus(status))
 	},
+}
+
+// environmentEditRequest always carries name and mode: the API refuses an edit without a name, and
+// stores DEVELOPMENT when mode is absent. Without newType, the stored mode is kept, PREVIEW included.
+func environmentEditRequest(env *qovery.Environment, newName string, newType string, isolated *bool) qovery.EnvironmentEditRequest {
+	name := env.Name
+	if newName != "" {
+		name = newName
+	}
+	mode := qovery.CreateEnvironmentModeEnum(env.Mode)
+	if newType != "" {
+		mode = getEnvironmentType(newType)
+	}
+	return qovery.EnvironmentEditRequest{
+		Name:     &name,
+		Mode:     &mode,
+		Isolated: isolated,
+	}
+}
+
+// environmentIsolationCommand keeps the organization and project the user gave, each value quoted for a shell.
+func environmentIsolationCommand(organization string, project string, environment string) string {
+	command := "qovery environment isolation"
+	if organization != "" {
+		command += " --organization " + demoShellQuote(organization)
+	}
+	if project != "" {
+		command += " --project " + demoShellQuote(project)
+	}
+	return command + " -e " + demoShellQuote(environment)
 }
 
 func getEnvironmentType(environmentType string) qovery.CreateEnvironmentModeEnum {
@@ -92,4 +126,5 @@ func init() {
 	environmentUpdateCmd.Flags().StringVarP(&environmentName, "environment", "e", "", "Environment Name")
 	environmentUpdateCmd.Flags().StringVarP(&newEnvironmentName, "name", "", "", "New Environment Name")
 	environmentUpdateCmd.Flags().StringVarP(&environmentType, "type", "", "", "Change Environment Type (DEVELOPMENT|STAGING|PRODUCTION)")
+	environmentUpdateCmd.Flags().BoolVar(&environmentIsolated, "isolated", false, "Network isolation of the environment (--isolated=true|false), applied at the next deploy or restart")
 }

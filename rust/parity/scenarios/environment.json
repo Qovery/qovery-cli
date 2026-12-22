@@ -1405,6 +1405,14 @@
    ]
   },
   {
+   "name": "clone help",
+   "args": [
+    "environment",
+    "clone",
+    "--help"
+   ]
+  },
+  {
    "name": "delete",
    "args": [
     "environment",
@@ -2728,6 +2736,502 @@
     "my-env",
     "-p",
     "nope"
+   ]
+  },
+  {
+   "name": "update api error with detail",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "taken"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/environment/env-1",
+     "status": 400,
+     "body": {
+      "status": 400,
+      "detail": "an environment with this name already exists"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "400 Bad Request: an environment with this name already exists",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "PUT /environment/env-1"
+    ]
+   }
+  },
+  {
+   "name": "update extra args",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "foo"
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "unknown command \"foo\" for \"qovery environment update\"",
+    "requests": []
+   }
+  },
+  {
+   "name": "update help",
+   "args": [
+    "environment",
+    "update",
+    "--help"
+   ]
+  },
+  {
+   "name": "update --isolated=true",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated=false",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": false,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated false (positional)",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated",
+    "false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "unknown command \"false\" for \"qovery environment update\"",
+    "requests": []
+   }
+  },
+  {
+   "name": "update --isolated=nope",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=nope"
+   ]
+  },
+  {
+   "name": "update --name --type --isolated",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "renamed",
+    "--type",
+    "staging",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update preview",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "env-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "name": "my-env",
+        "organization": {
+         "id": "org-1"
+        },
+        "project": {
+         "id": "proj-1"
+        },
+        "cloud_provider": {
+         "provider": "AWS",
+         "cluster": "us-east-2"
+        },
+        "mode": "PREVIEW",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "update preview --name",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "renamed"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "env-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "name": "my-env",
+        "organization": {
+         "id": "org-1"
+        },
+        "project": {
+         "id": "proj-1"
+        },
+        "cloud_provider": {
+         "provider": "AWS",
+         "cluster": "us-east-2"
+        },
+        "mode": "PREVIEW",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "update preview --isolated=true",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "id": "env-1",
+        "created_at": "2024-05-01T10:00:00.123456Z",
+        "updated_at": "2024-06-02T11:30:00Z",
+        "name": "my-env",
+        "organization": {
+         "id": "org-1"
+        },
+        "project": {
+         "id": "proj-1"
+        },
+        "cloud_provider": {
+         "provider": "AWS",
+         "cluster": "us-east-2"
+        },
+        "mode": "PREVIEW",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster"
+       }
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "PENDING_REDEPLOY",
+      "reason": "SETTINGS_CHANGED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated=true refused",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "PUT",
+     "path": "/environment/env-1",
+     "status": 400,
+     "body": {
+      "status": 400,
+      "detail": "the cluster's engine doesn't apply network isolation yet: update the engine first"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "400 Bad Request: the cluster's engine doesn't apply network isolation yet: update the engine first",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "PUT /environment/env-1"
+    ]
+   }
+  },
+  {
+   "name": "update --isolated=true status api error",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 404,
+     "body": {
+      "status": 404,
+      "detail": "environment not found"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated=false status api error 500",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --name --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "renamed",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 403,
+     "body": {
+      "status": 403,
+      "detail": "you can't read this environment"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update -o -p --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "-o",
+    "my-org",
+    "-p",
+    "my-project",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --organization --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "--organization",
+    "my-org",
+    "-e",
+    "my-env",
+    "--isolated=false"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --name with a space --isolated status api error",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--name",
+    "my env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ]
+  },
+  {
+   "name": "update --isolated=true unknown reason",
+   "args": [
+    "environment",
+    "update",
+    "-e",
+    "my-env",
+    "--isolated=true"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/networkIsolationStatus",
+     "status": 200,
+     "body": {
+      "isolated": true,
+      "state": "NOT_APPLIED",
+      "reason": "NEW_REASON"
+     }
+    }
    ]
   },
   {
