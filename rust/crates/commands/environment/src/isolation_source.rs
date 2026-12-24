@@ -5,11 +5,11 @@ use crate::isolation::{
     NetworkIsolationStatus, decode_network_isolation_status, network_isolation_status_json,
     render_network_isolation_status, state_words,
 };
-use qovery_api::models::Environment;
+use qovery_api::models::{Environment, Organization, Project};
 use qovery_api::{ApiError, Client, Method};
 use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
+use qovery_core::context::{current_organization, current_project};
 use qovery_core::find::find_by_name;
-use qovery_core::resources::organization_project_ids;
 use qovery_core::{client, exit, telemetry};
 use qovery_log::gofmt::go_json;
 use qovery_log::{print_table, println_error_to_stderr, println_info_to_stderr};
@@ -291,16 +291,52 @@ fn exit_on_error(result: Result<(), Failure>) {
     exit(1);
 }
 
+/// Go `lookupError`: the IP restriction gets its own message when the API refuses the very first call.
+fn lookup_failure(e: ApiError) -> Failure {
+    let message = e.message.clone();
+    ip_not_allowed(&SourcesApiError {
+        status: Some(403),
+        message: e.message,
+        body: e.body,
+    })
+    .unwrap_or_else(|| Failure::error(message))
+}
+
+/// Go `getOrganizationProjectContextResourcesIds`, keeping the API error of each lookup.
+fn organization_project_id(client: &Client, ctx: &Ctx) -> Result<String, Failure> {
+    let organization_name = ctx.string("organization");
+    let organization_id = if organization_name.trim().is_empty() {
+        current_organization(true).map_err(Failure::error)?.id
+    } else {
+        let organizations: Vec<Organization> =
+            client.list("/organization").map_err(lookup_failure)?;
+        find_by_name(&organizations, &organization_name)
+            .map(|o| o.id.clone())
+            .ok_or_else(|| Failure::error(format!("organization {organization_name} not found")))?
+    };
+    let project_name = ctx.string("project");
+    if project_name.trim().is_empty() {
+        return Ok(current_project(true).map_err(Failure::error)?.id);
+    }
+    if organization_id.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let projects: Vec<Project> = client
+        .list(&format!("/organization/{organization_id}/project"))
+        .map_err(lookup_failure)?;
+    find_by_name(&projects, &project_name)
+        .map(|p| p.id.clone())
+        .ok_or_else(|| Failure::error(format!("project {project_name} not found")))
+}
+
 fn find_environment(client: &Client, ctx: &Ctx) -> Result<Environment, Failure> {
-    let (_, project_id) =
-        organization_project_ids(client, &ctx.string("organization"), &ctx.string("project"))
-            .map_err(Failure::error)?;
+    let project_id = organization_project_id(client, ctx)?;
     let environments: Vec<Environment> = client
         .list(&format!(
             "/project/{}/environment",
             path_escape(&project_id)
         ))
-        .map_err(|e| Failure::error(e.to_string()))?;
+        .map_err(lookup_failure)?;
     let environment_name = ctx.string("environment");
     match find_by_name(&environments, &environment_name) {
         Some(env) => Ok(env.clone()),
@@ -1833,6 +1869,28 @@ mod tests {
             let failure = write_error(api_error(403, body), &[]);
             assert!(failure.errs[0].starts_with("403 Forbidden"));
             assert_eq!(failure.infos, [MANAGER_HINT]);
+        }
+    }
+
+    #[test]
+    fn a3_lookup_failure_reads_the_ip_restriction() {
+        let blocked = ApiError {
+            status: Some(403),
+            message: "403 Forbidden".into(),
+            body: r#"{"error":"IP_NOT_ALLOWED","message":"blocked","client_ip":"198.51.100.2"}"#
+                .into(),
+        };
+        let failure = lookup_failure(blocked);
+        assert_eq!(failure.errs, ["blocked"]);
+        assert_eq!(failure.infos.len(), 1);
+        for body in ["", r#"{"error":"BRAND_NEW","message":"no"}"#] {
+            let failure = lookup_failure(ApiError {
+                status: Some(403),
+                message: "403 Forbidden".into(),
+                body: body.into(),
+            });
+            assert_eq!(failure.errs, ["403 Forbidden"]);
+            assert!(failure.infos.is_empty());
         }
     }
 

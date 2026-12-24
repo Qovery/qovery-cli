@@ -207,11 +207,11 @@ func registerSourceEditFlags(command *cobra.Command) {
 func findEnvironmentForSources(client *qovery.APIClient) (*qovery.Environment, error) {
 	_, projectId, err := getOrganizationProjectContextResourcesIds(client)
 	if err != nil {
-		return nil, err
+		return nil, lookupError(err)
 	}
 	environments, _, err := client.EnvironmentsAPI.ListEnvironment(context.Background(), projectId).Execute()
 	if err != nil {
-		return nil, err
+		return nil, lookupError(err)
 	}
 	env := utils.FindByEnvironmentName(environments.GetResults(), environmentName)
 	if env == nil {
@@ -221,6 +221,19 @@ func findEnvironmentForSources(client *qovery.APIClient) (*qovery.Environment, e
 		)
 	}
 	return env, nil
+}
+
+// lookupError gives the IP restriction its own message when the API refuses the very first call; any other error is kept as is.
+func lookupError(err error) error {
+	var openAPIError *qovery.GenericOpenAPIError
+	if !errors.As(err, &openAPIError) {
+		return err
+	}
+	failure, ok := ipNotAllowed(&sourcesAPIError{Status: http.StatusForbidden, StatusText: openAPIError.Error(), Body: openAPIError.Body()})
+	if !ok {
+		return err
+	}
+	return failure
 }
 
 func runSourceList() error {

@@ -6196,6 +6196,400 @@
    ]
   },
   {
+   "name": "isolation source list A3 environment lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "list",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source list A3 environment lookup 403 without IP code",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "list",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "BRAND_NEW",
+      "message": "no"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source list A3 organization lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "list",
+    "-o",
+    "my-org",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization"
+    ]
+   }
+  },
+  {
+   "name": "isolation source list A3 project lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "list",
+    "-p",
+    "my-project",
+    "-e",
+    "my-env"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/project",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization/org-1/project"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A3 environment lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A3 environment lookup 403 without IP code",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "BRAND_NEW",
+      "message": "no"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A3 organization lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-o",
+    "my-org",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A3 project lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-p",
+    "my-project",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/project",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization/org-1/project"
+    ]
+   }
+  },
+  {
+   "name": "isolation source remove A3 environment lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "remove",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source remove A3 environment lookup 403 without IP code",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "remove",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/project/proj-1/environment",
+     "status": 403,
+     "body": {
+      "error": "BRAND_NEW",
+      "message": "no"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment"
+    ]
+   }
+  },
+  {
+   "name": "isolation source remove A3 organization lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "remove",
+    "-o",
+    "my-org",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization"
+    ]
+   }
+  },
+  {
+   "name": "isolation source remove A3 project lookup 403 IP_NOT_ALLOWED",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "remove",
+    "-p",
+    "my-project",
+    "-e",
+    "my-env",
+    "--source-project",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/project",
+     "status": 403,
+     "body": {
+      "error": "IP_NOT_ALLOWED",
+      "message": "this address is not allowed",
+      "client_ip": "203.0.113.7",
+      "request_id": "r1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /organization/org-1/project"
+    ]
+   }
+  },
+  {
    "name": "isolation source list list api error",
    "args": [
     "environment",

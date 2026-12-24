@@ -570,6 +570,21 @@ case("isolation source list unknown environment", SRC + ["list", "-e", "nope"], 
 case("isolation source list no --environment", SRC + ["list"])
 case("isolation source list unknown project", L + ["-p", "nope"])
 case("isolation source list extra args", L + ["x"], fixtures=[sources_get(sources_body(ONE_ENV))])
+IP_BLOCKED = {"error": "IP_NOT_ALLOWED", "message": "this address is not allowed", "client_ip": "203.0.113.7", "request_id": "r1"}
+for verb, extra in [("list", []), ("add", ["--source-project", UUID_PROJ_B]), ("remove", ["--source-project", UUID_PROJ_B])]:
+    base = SRC + [verb, "-e", "my-env"] + extra
+    case("isolation source %s A3 environment lookup 403 IP_NOT_ALLOWED" % verb, base,
+         fixtures=[err("GET", "/project/proj-1/environment", 403, IP_BLOCKED)],
+         expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment"]})
+    case("isolation source %s A3 environment lookup 403 without IP code" % verb, base,
+         fixtures=[err("GET", "/project/proj-1/environment", 403, {"error": "BRAND_NEW", "message": "no"})],
+         expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment"]})
+    case("isolation source %s A3 organization lookup 403 IP_NOT_ALLOWED" % verb, SRC + [verb, "-o", "my-org", "-e", "my-env"] + extra,
+         fixtures=[err("GET", "/organization", 403, IP_BLOCKED)],
+         expect={"exit": 1, "stdout": "", "requests": ["GET /organization"]})
+    case("isolation source %s A3 project lookup 403 IP_NOT_ALLOWED" % verb, SRC + [verb, "-p", "my-project", "-e", "my-env"] + extra,
+         fixtures=[err("GET", "/organization/org-1/project", 403, IP_BLOCKED)],
+         expect={"exit": 1, "stdout": "", "requests": ["GET /organization/org-1/project"]})
 case("isolation source list list api error", L, fixtures=[err("GET", "/project/proj-1/environment")], expect=SRC_ERR)
 for label, body in [("no sources", {"isolation": {"isolated": True, "state": "APPLIED"}}),
                     ("null sources", {"isolation": {"isolated": True, "state": "APPLIED"}, "sources": None}),

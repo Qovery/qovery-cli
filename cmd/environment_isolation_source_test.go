@@ -748,3 +748,57 @@ func TestEnvironmentIsolationSourceWordingSaysSuccessfulDeploy(t *testing.T) {
 	assert.Equal(t, "Removed since the last deploy (may still connect until the next successful deploy or restart)", removedSourcesTitle)
 	assert.Equal(t, "the change applies at the environment's next successful deploy or restart.", sourceChangeAppliesInfo)
 }
+
+func lookupClient(t *testing.T, routes map[string]func(http.ResponseWriter)) *qovery.APIClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if route, ok := routes[r.URL.Path]; ok {
+			route(w)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	configuration := qovery.NewConfiguration()
+	configuration.Servers = qovery.ServerConfigurations{{URL: server.URL}}
+	return qovery.NewAPIClient(configuration)
+}
+
+func useLookupFlags(t *testing.T) {
+	t.Helper()
+	organizationName, projectName, environmentName = "org", "proj", "my-env"
+	t.Cleanup(func() { organizationName, projectName, environmentName = "", "", "" })
+}
+
+func TestEnvironmentIsolationSourceA3IPNotAllowedOnTheLookups(t *testing.T) {
+	useLookupFlags(t)
+	blocked := respondWith(http.StatusForbidden, "application/json", `{"error":"IP_NOT_ALLOWED","message":"blocked","client_ip":"198.51.100.2","request_id":"r"}`)
+	organizations := respondWith(http.StatusOK, "application/json", `{"results":[{"id":"org-1","created_at":"2024-01-01T00:00:00Z","name":"org","plan":"FREE"}]}`)
+	projects := respondWith(http.StatusOK, "application/json", `{"results":[{"id":"proj-1","created_at":"2024-01-01T00:00:00Z","name":"proj","associated_environments_count":1,"organization":{"id":"org-1"}}]}`)
+	cases := map[string]map[string]func(http.ResponseWriter){
+		"organization": {"/organization": blocked},
+		"project":      {"/organization": organizations, "/organization/org-1/project": blocked},
+		"environment":  {"/organization": organizations, "/organization/org-1/project": projects, "/project/proj-1/environment": blocked},
+	}
+	for name, routes := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := findEnvironmentForSources(lookupClient(t, routes))
+			var failure *sourceCommandError
+			require.True(t, errors.As(err, &failure))
+			assert.Equal(t, []string{"blocked"}, errorTexts(failure.errs))
+			assert.Equal(t, []string{"the token can't be used from this address (198.51.100.2): it is outside the token's allowed IP ranges."}, failure.infos)
+		})
+	}
+}
+
+func TestEnvironmentIsolationSourceOtherLookupFailuresAreKept(t *testing.T) {
+	useLookupFlags(t)
+	for _, body := range []string{"", `{"error":"BRAND_NEW","message":"no"}`} {
+		client := lookupClient(t, map[string]func(http.ResponseWriter){"/organization": respondWith(http.StatusForbidden, "application/json", body)})
+		_, err := findEnvironmentForSources(client)
+		require.Error(t, err)
+		var failure *sourceCommandError
+		assert.False(t, errors.As(err, &failure))
+		assert.True(t, strings.HasPrefix(err.Error(), "403 Forbidden"), err.Error())
+	}
+}
