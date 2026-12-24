@@ -244,7 +244,7 @@ func TestEnvironmentIsolationSourceResolvesAnIDAsIs(t *testing.T) {
 	resolved, errs := resolveAdd(t, sourceValues{Environments: []string{unknown}, Projects: []string{strings.ToUpper(idProjectA)}})
 	require.Empty(t, errs)
 	assert.Equal(t, trafficSourceRef{Kind: sourceKindEnvironment, Id: unknown}, resolved[0].Ref)
-	assert.Equal(t, trafficSourceRef{Kind: sourceKindProject, Id: strings.ToUpper(idProjectA)}, resolved[1].Ref)
+	assert.Equal(t, trafficSourceRef{Kind: sourceKindProject, Id: idProjectA}, resolved[1].Ref)
 	assert.False(t, isUUID("not-a-uuid"))
 	assert.False(t, isUUID(strings.Replace(idProd, "1", "g", 1)))
 }
@@ -692,4 +692,26 @@ func TestEnvironmentIsolationSourceRegistered(t *testing.T) {
 	assert.Equal(t, "Source environment: name, project/environment or id (repeatable)", environmentIsolationSourceAddCmd.Flags().Lookup("source-environment").Usage)
 	assert.Equal(t, "Source project: name or id (repeatable)", environmentIsolationSourceRemoveCmd.Flags().Lookup("source-project").Usage)
 	assert.Nil(t, environmentIsolationSourceListCmd.Flags().Lookup("source-project"))
+}
+
+func TestEnvironmentIsolationSourceUppercaseIDMatchesTheListedEntry(t *testing.T) {
+	mock, client := newSourcesMock(t, sourceProject(idProjectA, "acme"), sourceEnv(idProd, "production", "acme"))
+
+	outcome, err := editAllowedTrafficSources(client, "env-1", true, sourceValues{Projects: []string{strings.ToUpper(idProjectA)}})
+	require.NoError(t, err)
+	assert.Empty(t, outcome.Updated)
+	assert.Equal(t, []string{"project acme is already on the list"}, outcome.Notes)
+
+	outcome, err = editAllowedTrafficSources(client, "env-1", false, sourceValues{Projects: []string{strings.ToUpper(idProjectA)}})
+	require.NoError(t, err)
+	assert.Equal(t, "removed acme", outcome.Updated)
+	assert.JSONEq(t, `{"sources":[{"kind":"ENVIRONMENT","id":"`+idProd+`"}]}`, mock.bodies[len(mock.bodies)-1])
+	require.Len(t, outcome.Sources.Sources, 1)
+}
+
+func TestEnvironmentIsolationSourceUppercaseIDIsSentLowercase(t *testing.T) {
+	mock, client := newSourcesMock(t)
+	_, err := editAllowedTrafficSources(client, "env-1", true, sourceValues{Environments: []string{strings.ToUpper(idStaging)}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"sources":[{"kind":"ENVIRONMENT","id":"`+idStaging+`"}]}`, mock.bodies[len(mock.bodies)-1])
 }

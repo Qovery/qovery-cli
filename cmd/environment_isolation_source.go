@@ -586,7 +586,8 @@ func resolveSourceValues(add bool, current allowedTrafficSources, candidates tra
 	}{{sourceKindEnvironment, values.Environments}, {sourceKindProject, values.Projects}} {
 		for _, value := range group.values {
 			if isUUID(value) {
-				resolved = append(resolved, resolvedSource{Ref: trafficSourceRef{Kind: group.kind, Id: value}, Label: value, Name: value})
+				id := strings.ToLower(value)
+				resolved = append(resolved, resolvedSource{Ref: trafficSourceRef{Kind: group.kind, Id: id}, Label: id, Name: id})
 				continue
 			}
 			var matches []sourceEntry

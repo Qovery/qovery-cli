@@ -718,6 +718,13 @@ case("isolation source remove not on the list by id", R + ["--source-environment
 case("isolation source remove id of another kind", R + ["--source-project", UUID_PROD], fixtures=[GET_MIXED, PUT_LEFT],
      expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
 case("isolation source remove not on the list --json", R + ["--source-project", UUID_PROJ_B, "--json"], fixtures=[GET_MIXED, PUT_LEFT])
+case("isolation source remove uppercase id", R + ["--source-project", UUID_PROJ_A.upper()], fixtures=[GET_MIXED, PUT_LEFT],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH, "PUT " + SRC_PATH],
+             "stdout_contains": "Allowed traffic sources updated: removed acme"})
+case("isolation source add uppercase id already on the list", A + ["--source-project", UUID_PROJ_A.upper()], fixtures=[GET_MIXED, PUT_OK],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source add uppercase id", A + ["--source-project", UUID_PROJ_B.upper()], fixtures=[GET_MIXED, PUT_OK],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH, "PUT " + SRC_PATH]})
 case("isolation source remove no value", R, expect={"exit": 1, "stdout": "", "requests": []})
 case("isolation source remove 400 names a kept entry", R + ["--source-project", UUID_PROJ_A],
      fixtures=[GET_MIXED, sources_put(dict(PROBLEM, detail="x", errors=[

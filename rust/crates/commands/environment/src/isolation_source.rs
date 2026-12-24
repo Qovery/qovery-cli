@@ -848,10 +848,11 @@ fn resolve_source_values(
     ] {
         for value in group {
             if is_uuid(value) {
+                let id = value.to_lowercase();
                 resolved.push(Resolved {
-                    reference: SourceRef::new(kind, value),
-                    label: value.clone(),
-                    name: value.clone(),
+                    reference: SourceRef::new(kind, &id),
+                    label: id.clone(),
+                    name: id,
                     absent: false,
                 });
                 continue;
@@ -1460,7 +1461,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_an_id_as_is() {
+    fn resolves_an_id_as_is_in_lowercase() {
         let unknown = "99999999-9999-9999-9999-999999999999";
         let upper = ID_PROJECT_A.to_uppercase();
         let (resolved, errs) = resolve_add(&values(&[unknown], &[&upper]));
@@ -1469,9 +1470,31 @@ mod tests {
             resolved[0].reference,
             SourceRef::new(KIND_ENVIRONMENT, unknown)
         );
-        assert_eq!(resolved[1].reference, SourceRef::new(KIND_PROJECT, &upper));
+        assert_eq!(
+            resolved[1].reference,
+            SourceRef::new(KIND_PROJECT, ID_PROJECT_A)
+        );
         assert!(!is_uuid("not-a-uuid"));
         assert!(!is_uuid(&ID_PROD.replacen('1', "g", 1)));
+    }
+
+    #[test]
+    fn an_uppercase_id_matches_the_listed_entry() {
+        let current = sources_of(vec![project(ID_PROJECT_A, "acme")]);
+        let upper = ID_PROJECT_A.to_uppercase();
+        let (resolved, errs) = resolve_source_values(
+            true,
+            &current,
+            &Candidates::default(),
+            &values(&[], &[&upper]),
+        );
+        assert!(errs.is_empty());
+        let plan = plan_source_edit(true, &current, &resolved);
+        assert!(plan.changed.is_empty());
+        assert_eq!(plan.notes, ["project acme is already on the list"]);
+        let plan = plan_source_edit(false, &current, &resolved);
+        assert_eq!(plan.changed, ["acme"]);
+        assert!(plan.sources.is_empty());
     }
 
     #[test]
