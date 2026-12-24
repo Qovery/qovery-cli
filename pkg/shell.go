@@ -126,8 +126,10 @@ type shellRelay struct {
 	signals        <-chan os.Signal
 }
 
-// openSession is a connection from its successful dial until it ends.
+// openSession is a connection from its successful dial until it ends. In a terminal, input is its own: keys read for
+// a session that ended can't reach the next one.
 type openSession struct {
+	input chan []byte
 	ended chan struct{}
 }
 
@@ -179,7 +181,10 @@ func (r *shellRelay) run() {
 			r.waitToRetry(ctx)
 			continue
 		}
-		session := &openSession{ended: make(chan struct{})}
+		session := &openSession{input: stdIn, ended: make(chan struct{})}
+		if r.interactive {
+			session.input = make(chan []byte)
+		}
 		open.Store(session)
 		done := make(chan struct{})
 		go readWebsocketConnection(ctx, cancel, wsConn, requestId, r.out, done, &normalExit)
@@ -193,7 +198,7 @@ func (r *shellRelay) run() {
 				break wsLoop
 			case <-done:
 				break wsLoop
-			case msg := <-stdIn:
+			case msg := <-session.input:
 				if err := wsConn.WriteMessage(websocket.BinaryMessage, msg); err != nil {
 					log.Error("Write error:", err)
 					break wsLoop
@@ -361,8 +366,8 @@ func readUserConsole(ctx context.Context, cancel context.CancelFunc, stop func()
 	// Persistent buffer to handle fragmented bracketed paste sequences
 	var pendingBytes []byte
 	var session *openSession
-	// Stays nil when stdin is piped: what was read waits for the next session.
-	var ended chan struct{}
+	// Piped stdin keeps these: what was read waits for whichever session opens next.
+	input, ended := stdIn, chan struct{}(nil)
 
 	for {
 		if ctx.Err() != nil || normalExit.Load() {
@@ -408,7 +413,7 @@ func readUserConsole(ctx context.Context, cancel context.CancelFunc, stop func()
 				continue
 			}
 			if current != session {
-				session, ended, pendingBytes = current, current.ended, nil
+				session, input, ended, pendingBytes = current, current.input, current.ended, nil
 			}
 		}
 
@@ -425,7 +430,7 @@ func readUserConsole(ctx context.Context, cancel context.CancelFunc, stop func()
 			case <-ctx.Done():
 				return
 			case <-ended:
-			case stdIn <- toSend:
+			case input <- toSend:
 			}
 		}
 	}

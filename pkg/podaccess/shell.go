@@ -59,7 +59,9 @@ type attempt struct {
 	tty      bool
 	stable   bool
 	expired  bool
-	err      error
+	// stopped is a stop key typed before the connection opened.
+	stopped bool
+	err     error
 }
 
 type shellSession struct {
@@ -134,6 +136,9 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 		switch {
 		case ctx.Err() != nil:
 			return nil, 0
+		case a.stopped:
+			s.notice.say("Shell exited, not reconnecting.")
+			return nil, 0
 		case a.expired && a.upgraded && !a.tty:
 			s.notice.say("Direct access credential expired: the command was stopped and is not run again.")
 			return nil, 1
@@ -178,21 +183,27 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 func (s *shellSession) waitToReconnect(ctx context.Context, wait time.Duration) bool {
 	ctx, endWait := context.WithCancel(ctx)
 	defer endWait()
-	stopped := make(chan bool, 1)
-	go func() {
-		stop := s.dropInput(ctx)
-		if stop {
-			endWait()
-		}
-		stopped <- stop
-	}()
+	keys := &keyWatch{drop: s.dropInput, cancel: endWait}
+	keys.start(ctx)
 	waited := s.clock.sleep(ctx, wait)
-	endWait()
-	return !<-stopped && waited
+	keys.stop()
+	return !keys.stopped.Load() && waited
 }
 
-// connectOnce runs one shell connection with a new credential. stable means it lasted stableConnection.
+// connectOnce runs one shell connection with a new credential, and stops it on a stop key typed before it opened.
 func (s *shellSession) connectOnce(ctx context.Context) attempt {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	keys := &keyWatch{drop: s.dropInput, cancel: cancel}
+	keys.start(ctx)
+	a := s.connect(ctx, keys)
+	keys.stop()
+	a.stopped = keys.stopped.Load()
+	return a
+}
+
+// connect runs one shell connection. stable means it lasted stableConnection.
+func (s *shellSession) connect(ctx context.Context, keys *keyWatch) attempt {
 	cred, err := s.issueReachable(ctx, s.req)
 	if err != nil {
 		return attempt{err: err}
@@ -206,13 +217,61 @@ func (s *shellSession) connectOnce(ctx context.Context) attempt {
 			if err != nil {
 				return err
 			}
-			st.upgraded = func() { upgraded.Store(true) }
+			// The first connection puts the terminal in raw mode: from then on Ctrl+C is a key, not a signal.
+			keys.start(ctx)
+			st.upgraded = func() {
+				keys.stop()
+				upgraded.Store(true)
+			}
 			tty, started = st.tty, s.clock.now()
 			return s.exec(ctx, cred, s.command, st)
 		})
 	})
 	stable := !started.IsZero() && s.clock.now().Sub(started) >= stableConnection
 	return attempt{upgraded: upgraded.Load(), tty: tty, stable: stable, expired: expired, err: err}
+}
+
+// keyWatch drops what the user types while no connection is open, and cancels on a stop key.
+type keyWatch struct {
+	drop    func(ctx context.Context) bool
+	cancel  context.CancelFunc
+	stopped atomic.Bool
+	mu      sync.Mutex
+	end     context.CancelFunc
+	done    chan struct{}
+}
+
+// start does nothing while a watch runs. A watch that ended at once, the terminal not raw yet, starts again.
+func (w *keyWatch) start(ctx context.Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.done != nil {
+		select {
+		case <-w.done:
+		default:
+			return
+		}
+	}
+	ctx, end := context.WithCancel(ctx)
+	done := make(chan struct{})
+	w.end, w.done = end, done
+	go func() {
+		defer close(done)
+		if w.drop(ctx) {
+			w.stopped.Store(true)
+			w.cancel()
+		}
+	}()
+}
+
+// stop ends the watch and waits for it, so that the connection reads every key typed after.
+func (w *keyWatch) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.done != nil {
+		w.end()
+		<-w.done
+	}
 }
 
 func execInPod(ctx context.Context, cred *credential, command []string, st streams) error {

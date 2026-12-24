@@ -318,3 +318,33 @@ func TestExecShellSaysHowToStopTheRetries(t *testing.T) {
 		})
 	}
 }
+
+func TestReadUserConsoleNeverHandsAnEndedSessionsKeysToTheNext(t *testing.T) {
+	captureLogs(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	in, keyboard := io.Pipe()
+	t.Cleanup(func() { _ = keyboard.Close() })
+	var open atomic.Pointer[openSession]
+	var normalExit atomic.Bool
+	ended := &openSession{input: make(chan []byte), ended: make(chan struct{})}
+	close(ended.ended)
+	open.Store(ended)
+	next := &openSession{input: make(chan []byte), ended: make(chan struct{})}
+	received := make(chan string, 1)
+	go func() { received <- string(<-next.input) }()
+	s := &runningShell{t: t, typed: keyboard}
+	go readUserConsole(ctx, cancel, cancel, in, true, make(chan []byte), &open, &normalExit)
+
+	s.press("read for the ended session")
+	s.waitUntilRead()
+	open.Store(next)
+	s.press("live")
+
+	select {
+	case keys := <-received:
+		assert.Equal(t, "live", keys)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next session got no keys after 5 s")
+	}
+}

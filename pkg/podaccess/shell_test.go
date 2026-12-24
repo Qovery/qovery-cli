@@ -358,6 +358,7 @@ func TestDirectShellDropsKeysTypedDuringTheBackoffWait(t *testing.T) {
 		if n == 1 {
 			return errors.New("connection reset by peer")
 		}
+		st.upgraded()
 		go func() { _, _ = keyboard.Write([]byte("live")) }()
 		_, err := io.ReadFull(st.stdin, received)
 		return err
@@ -377,10 +378,57 @@ func TestDirectShellDropsKeysTypedDuringTheBackoffWait(t *testing.T) {
 	assert.Zero(t, h.relays)
 }
 
+func TestDirectShellStopKeysEndTheDial(t *testing.T) {
+	for name, key := range map[string]string{"Ctrl+C": "\x03", "Ctrl+D": "\x04"} {
+		t.Run(name, func(t *testing.T) {
+			var keyboard *io.PipeWriter
+			h := newShellHarness(t, noIssueError, func(_ *shellHarness, ctx context.Context, _ int, _ streams) error {
+				go func() { _, _ = keyboard.Write([]byte(key)) }()
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(time.Second):
+					return errors.New("the dial goes on 1 s after the key")
+				}
+			})
+			keyboard = h.rawTerminal()
+
+			h.run()
+
+			assert.Equal(t, 1, h.issues)
+			assert.Empty(t, h.clock.sleeps, "no backoff wait")
+			assert.Zero(t, h.relays)
+			assert.Zero(t, h.exitCode)
+			assert.Equal(t, "Shell exited, not reconnecting.\n", h.out.String())
+		})
+	}
+}
+
+func TestDirectShellDropsKeysTypedDuringTheDial(t *testing.T) {
+	received := make([]byte, len("live"))
+	var keyboard *io.PipeWriter
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		press(t, keyboard, "typed while dialing")
+		press(t, keyboard, "")
+		st.upgraded()
+		go func() { _, _ = keyboard.Write([]byte("live")) }()
+		_, err := io.ReadFull(st.stdin, received)
+		return err
+	})
+	keyboard = h.rawTerminal()
+
+	h.run()
+
+	assert.Equal(t, "live", string(received))
+	assert.Equal(t, 1, h.issues)
+	assert.Empty(t, h.out.String())
+}
+
 func TestDirectShellSendsStopKeysToALiveSession(t *testing.T) {
 	received := make([]byte, 2)
 	var keyboard *io.PipeWriter
 	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		st.upgraded()
 		go func() { _, _ = keyboard.Write([]byte("\x03\x04")) }()
 		_, err := io.ReadFull(st.stdin, received)
 		return err
