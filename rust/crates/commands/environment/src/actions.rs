@@ -967,7 +967,7 @@ fn environment_isolation_command(organization: &str, project: &str, environment:
 }
 
 /// Go `demoShellQuote(word)`: `^[A-Za-z0-9_.-]+$` words are kept, others single-quoted.
-fn shell_quote(word: &str) -> String {
+pub(crate) fn shell_quote(word: &str) -> String {
     let safe = !word.is_empty()
         && word
             .bytes()

@@ -357,13 +357,21 @@ func WithAPIErrorDetail(err error) error {
 	if !errors.As(err, &openAPIError) || len(openAPIError.Body()) == 0 {
 		return err
 	}
+	return ErrorWithDetail(openAPIError.Error(), openAPIError.Body())
+}
+
+// ErrorWithDetail appends the API's own message (the `detail` of a problem response, else the raw body) to a status line.
+func ErrorWithDetail(status string, body []byte) error {
+	if len(body) == 0 {
+		return errors.New(status)
+	}
 	var problem struct {
 		Detail string `json:"detail"`
 	}
-	if json.Unmarshal(openAPIError.Body(), &problem) == nil && problem.Detail != "" {
-		return fmt.Errorf("%s: %s", openAPIError.Error(), problem.Detail)
+	if json.Unmarshal(body, &problem) == nil && problem.Detail != "" {
+		return fmt.Errorf("%s: %s", status, problem.Detail)
 	}
-	return fmt.Errorf("%s: %s", openAPIError.Error(), string(openAPIError.Body()))
+	return fmt.Errorf("%s: %s", status, string(body))
 }
 
 func UpdateServiceVariable(

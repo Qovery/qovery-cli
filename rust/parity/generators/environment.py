@@ -477,6 +477,260 @@ case("explain env api error", X, fixtures=[err("GET", "/environment/env-1", 404)
 case("explain logs api error", X, fixtures=[err("GET", "/environment/env-1/logs")])
 case("explain unknown environment", X + ["--environment", "nope"])
 
+# isolation source list|add|remove
+SRC_PATH = "/environment/env-1/allowedTrafficSources"
+CAND_PATH = "/environment/env-1/allowedTrafficSourceCandidates"
+SRC = [E, "isolation", "source"]
+UUID_PROD = "11111111-1111-1111-1111-111111111111"
+UUID_PROD_B = "22222222-2222-2222-2222-222222222222"
+UUID_STAGING = "33333333-3333-3333-3333-333333333333"
+UUID_HIDDEN = "44444444-4444-4444-4444-444444444444"
+UUID_SLASH = "55555555-5555-5555-5555-555555555555"
+UUID_PROJ_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+UUID_PROJ_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+UUID_NEW = "99999999-9999-9999-9999-999999999999"
+
+def src_env(id_, name, project, state="APPLIED", reason=None, count=None):
+    return {"kind": "ENVIRONMENT", "id": id_, "name": name, "visible": True, "project_id": "p-" + project,
+            "project_name": project, "cluster_id": "cluster-1", "cluster_name": "my-cluster",
+            "environment_count_on_cluster": count, "state": state, "reason": reason}
+
+def src_project(id_, name, state="APPLIED", reason=None, count=2):
+    return {"kind": "PROJECT", "id": id_, "name": name, "visible": True, "project_id": None, "project_name": None,
+            "cluster_id": None, "cluster_name": None, "environment_count_on_cluster": count, "state": state, "reason": reason}
+
+def src_hidden(kind, id_):
+    return {"kind": kind, "id": id_, "name": None, "visible": False, "project_id": None, "project_name": None,
+            "cluster_id": None, "cluster_name": None, "environment_count_on_cluster": None, "state": "NOT_APPLIED",
+            "reason": "NOT_ON_CLUSTER"}
+
+def sources_body(sources, removed=None, isolated=True, state="PENDING_REDEPLOY", reason="SETTINGS_CHANGED"):
+    return {"cluster_id": "cluster-1", "cluster_name": "my-cluster",
+            "isolation": {"isolated": isolated, "state": state, "reason": reason},
+            "sources": sources, "removed_since_last_deploy": removed or []}
+
+def sources_get(body, status=200):
+    return {"method": "GET", "path": SRC_PATH, "status": status, "body": body}
+
+def sources_put(body, status=200):
+    return {"method": "PUT", "path": SRC_PATH, "status": status, "body": body}
+
+CANDIDATES = {
+    "environments": [
+        {"id": UUID_PROD, "name": "production", "project_id": "p-acme", "project_name": "acme"},
+        {"id": UUID_PROD_B, "name": "production", "project_id": "p-beta", "project_name": "beta"},
+        {"id": UUID_STAGING, "name": "staging", "project_id": "p-acme", "project_name": "acme"},
+        {"id": UUID_SLASH, "name": "blue/green", "project_id": "p-acme", "project_name": "acme"},
+    ],
+    "projects": [{"id": UUID_PROJ_A, "name": "acme", "environment_count_on_cluster": 3},
+                 {"id": UUID_PROJ_B, "name": "beta", "environment_count_on_cluster": 1}],
+}
+cand_fx = {"method": "GET", "path": CAND_PATH, "status": 200, "body": CANDIDATES}
+
+MIXED = [src_env(UUID_PROD, "production", "acme"), src_project(UUID_PROJ_A, "acme"), src_hidden("ENVIRONMENT", UUID_HIDDEN),
+         src_env(UUID_STAGING, "staging", "acme", "PENDING_REDEPLOY", "CHANGED_SINCE_LAST_DEPLOY")]
+ONE_ENV = [src_env(UUID_PROD, "production", "acme")]
+SRC_ERR = {"exit": 1, "stdout": ""}
+
+case("isolation source (group)", SRC)
+case("isolation source list --help", SRC + ["list", "--help"])
+case("isolation source add --help", SRC + ["add", "--help"])
+case("isolation source remove --help", SRC + ["remove", "--help"])
+case("isolation --help (source listed)", [E, "isolation", "--help"])
+case("isolation unknown sub", [E, "isolation", "nope"])
+
+# list
+L = SRC + ["list", "-e", "my-env"]
+case("isolation source list", L, fixtures=[sources_get(sources_body(MIXED))],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source list --json", L + ["--json"], fixtures=[sources_get(sources_body(MIXED))])
+case("isolation source list empty", L, fixtures=[sources_get(sources_body([], isolated=False, state="NOT_APPLIED", reason="ISOLATION_OFF"))],
+     expect={"exit": 0, "stdout_contains": "No allowed traffic sources."})
+case("isolation source list --json empty", L + ["--json"], fixtures=[sources_get(sources_body([]))])
+case("isolation source list removed section", L,
+     fixtures=[sources_get(sources_body(ONE_ENV, removed=[{"kind": "PROJECT", "id": UUID_PROJ_B, "name": "beta", "visible": True},
+                                                          {"kind": "ENVIRONMENT", "id": UUID_HIDDEN, "name": None, "visible": False}]))],
+     expect={"exit": 0, "stdout_contains": "Removed since the last deploy (may still connect until the next deploy or restart)"})
+case("isolation source list --json removed", L + ["--json"],
+     fixtures=[sources_get(sources_body(ONE_ENV, removed=[{"kind": "PROJECT", "id": UUID_PROJ_B, "name": "beta", "visible": True}]))])
+UNKNOWN_SOURCES = [dict(src_env(UUID_PROD, "production", "acme"), state="QUARANTINED", reason="NEW_REASON", environment_count_on_cluster=4),
+                   dict(src_hidden("ENVIRONMENT", UUID_HIDDEN), kind="TEAM", state="NEW_STATE", reason=None),
+                   src_env(UUID_STAGING, "a <b> & c", "acme", "UNKNOWN", "ENVIRONMENT_STATUS")]
+case("isolation source list unknown enum values", L, fixtures=[sources_get(sources_body(UNKNOWN_SOURCES, state="QUARANTINED", reason="NEW_REASON"))],
+     expect={"exit": 0, "stdout_contains": "this CLI version doesn't know this kind: run qovery upgrade"})
+case("isolation source list --json unknown enum values", L + ["--json"],
+     fixtures=[sources_get(sources_body(UNKNOWN_SOURCES, state="QUARANTINED", reason="NEW_REASON"))])
+case("isolation source list null cluster", L + ["--json"],
+     fixtures=[sources_get(dict(sources_body(ONE_ENV), cluster_id=None, cluster_name=None))])
+case("isolation source list no removed key", L + ["--json"],
+     fixtures=[sources_get({"isolation": {"isolated": True, "state": "APPLIED"}, "sources": []})])
+case("isolation source list --organization --project", SRC + ["list", "-o", "my-org", "-p", "my-project", "--environment", "my-env"],
+     fixtures=[sources_get(sources_body(ONE_ENV))])
+case("isolation source list unknown environment", SRC + ["list", "-e", "nope"], expect=SRC_ERR)
+case("isolation source list no --environment", SRC + ["list"])
+case("isolation source list unknown project", L + ["-p", "nope"])
+case("isolation source list extra args", L + ["x"], fixtures=[sources_get(sources_body(ONE_ENV))])
+case("isolation source list list api error", L, fixtures=[err("GET", "/project/proj-1/environment")], expect=SRC_ERR)
+for label, body in [("no sources", {"isolation": {"isolated": True, "state": "APPLIED"}}),
+                    ("null sources", {"isolation": {"isolated": True, "state": "APPLIED"}, "sources": None}),
+                    ("no isolation", {"sources": []}), ("array", []),
+                    ("entry without id", {"isolation": {"isolated": True, "state": "APPLIED"}, "sources": [{"kind": "PROJECT"}]})]:
+    case("isolation source list malformed " + label, L, fixtures=[sources_get(body)],
+         expect={"exit": 1, "stdout": ""})
+case("isolation source list api error 404", L, fixtures=[sources_get({"status": 404, "detail": "environment not found"}, 404)], expect=SRC_ERR)
+case("isolation source list api error 500", L, fixtures=[sources_get({"message": "boom"}, 500)], expect=SRC_ERR)
+case("isolation source list 403 IP_NOT_ALLOWED", L,
+     fixtures=[sources_get({"error": "IP_NOT_ALLOWED", "message": "this address is not allowed", "client_ip": "203.0.113.7", "request_id": "r1"}, 403)],
+     expect=SRC_ERR)
+case("isolation source list 403 other code", L,
+     fixtures=[sources_get({"error": "BRAND_NEW", "message": "no", "client_ip": None, "request_id": "r1"}, 403)], expect=SRC_ERR)
+
+# add
+A = SRC + ["add", "-e", "my-env"]
+NEW_ENV_PROJ = MIXED + [src_env(UUID_PROD_B, "production", "beta"), src_project(UUID_PROJ_B, "beta")]
+PUT_OK = sources_put(sources_body(NEW_ENV_PROJ))
+GET_MIXED = sources_get(sources_body(MIXED))
+CALLS_ADD_NAME = ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH, "PUT " + SRC_PATH]
+case("isolation source add environment by name and project by name", A + ["--source-environment", "beta/production", "--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME, "stdout_contains": "Allowed traffic sources updated: added production, beta"})
+case("isolation source add by id", A + ["--source-environment", UUID_NEW, "--source-project", UUID_PROJ_B],
+     fixtures=[GET_MIXED, PUT_OK], expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH, "PUT " + SRC_PATH]})
+case("isolation source add --json", A + ["--source-project", "beta", "--json"], fixtures=[cand_fx, GET_MIXED, PUT_OK])
+case("isolation source add isolation off", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(sources_body(NEW_ENV_PROJ, isolated=False, state="NOT_APPLIED", reason="ISOLATION_OFF"))],
+     expect={"exit": 0, "stdout_contains": "Allowed traffic sources updated: added beta"})
+case("isolation source add isolation off -o -p", SRC + ["add", "-o", "my org", "-p", "my-project", "-e", "my-env", "--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(sources_body(NEW_ENV_PROJ, isolated=False, state="NOT_APPLIED", reason="ISOLATION_OFF"))])
+case("isolation source add isolation off --json", A + ["--source-project", "beta", "--json"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(sources_body(NEW_ENV_PROJ, isolated=False, state="NOT_APPLIED", reason="ISOLATION_OFF"))])
+case("isolation source add repeated flags", A + ["--source-environment", "staging", "--source-environment", UUID_NEW, "--source-project", "beta", "--source-project", UUID_PROJ_B],
+     fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK])
+case("isolation source add value with a comma", A + ["--source-environment", "a,b"], fixtures=[cand_fx, GET_MIXED],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add A1 name in two projects", A + ["--source-environment", "production"], fixtures=[cand_fx, GET_MIXED],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add A1 unique plain name", A + ["--source-environment", "staging"],
+     fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add A1 project/environment", A + ["--source-environment", "acme/staging"],
+     fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add A1 name holding a slash", A + ["--source-environment", "blue/green", "--source-environment", "acme/blue/green"],
+     fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add A1 not found", A + ["--source-environment", "nope", "--source-environment", "acme/nope", "--source-project", "nope"],
+     fixtures=[cand_fx, GET_MIXED],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add one bad value writes nothing", A + ["--source-environment", "staging", "--source-environment", "nope"],
+     fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add already on the list", A + ["--source-environment", "acme/production", "--source-project", UUID_PROJ_A],
+     fixtures=[cand_fx, GET_MIXED, PUT_OK],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add already on the list --json", A + ["--source-environment", "acme/production", "--json"],
+     fixtures=[cand_fx, GET_MIXED, PUT_OK])
+case("isolation source add hidden entry already on the list", A + ["--source-environment", UUID_HIDDEN],
+     fixtures=[GET_MIXED, PUT_OK], expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source add mixed new and already on the list", A + ["--source-environment", "acme/production", "--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add same value twice", A + ["--source-project", "beta", "--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add no value", A, expect={"exit": 1, "stdout": "", "requests": []})
+case("isolation source add unknown environment", SRC + ["add", "-e", "nope", "--source-project", "beta"], expect=SRC_ERR)
+case("isolation source add no --environment", SRC + ["add", "--source-project", "beta"])
+case("isolation source add extra args", A + ["x", "--source-project", "beta"], fixtures=[cand_fx, GET_MIXED, PUT_OK])
+PROBLEM = {"type": "about:blank", "title": "Bad Request", "status": 400, "instance": SRC_PATH}
+case("isolation source add 400 indexed errors", A + ["--source-environment", "acme/staging", "--source-project", UUID_PROJ_B],
+     fixtures=[cand_fx, sources_get(sources_body(MIXED[:3])), sources_put(dict(PROBLEM, detail="DIFFERENT_CLUSTER; SOURCE_NOT_FOUND", errors=[
+         {"code": "DIFFERENT_CLUSTER", "index": 3, "kind": "ENVIRONMENT", "id": UUID_STAGING, "message": "the environment is on another cluster"},
+         {"code": "SOURCE_NOT_FOUND", "index": 4, "kind": "PROJECT", "id": UUID_PROJ_B, "message": "no such project"},
+         {"code": "SOURCE_NOT_FOUND", "index": 2, "kind": "ENVIRONMENT", "id": UUID_HIDDEN, "message": "gone"},
+         {"code": "SELF_REFERENCE", "index": 0, "kind": "ENVIRONMENT", "id": UUID_PROD, "message": "an environment can't allow itself"}]), 400)],
+     expect={"exit": 1, "stdout": ""})
+case("isolation source add 400 NOT_AVAILABLE_YET", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(dict(PROBLEM, detail="NOT_AVAILABLE_YET", errors=[
+         {"code": "NOT_AVAILABLE_YET", "index": None, "kind": None, "id": None, "message": "the cluster's engine doesn't apply allowed traffic sources yet"}]), 400)],
+     expect={"exit": 1, "stdout": "", "requests": CALLS_ADD_NAME})
+case("isolation source add 400 TOO_MANY_SOURCES and unknown code", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(dict(PROBLEM, detail="x", errors=[
+         {"code": "TOO_MANY_SOURCES", "index": None, "message": "at most 50 sources"},
+         {"code": "BRAND_NEW_CODE", "index": 99, "message": "new"}]), 400)], expect=SRC_ERR)
+case("isolation source add 400 without errors", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(dict(PROBLEM, detail="the body can't be read"), 400)], expect=SRC_ERR)
+case("isolation source add 400 empty errors", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(dict(PROBLEM, detail="nothing to say", errors=[]), 400)], expect=SRC_ERR)
+case("isolation source add 400 malformed errors", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(dict(PROBLEM, detail="odd", errors=["x"]), 400)], expect=SRC_ERR)
+case("isolation source add 403 MANAGER hint", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, {"method": "PUT", "path": SRC_PATH, "status": 403, "body_raw": "", "headers": {"Content-Type": "application/json"}}],
+     expect=SRC_ERR)
+case("isolation source add 403 other error code", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put({"error": "BRAND_NEW", "message": "nope", "client_ip": None, "request_id": "r"}, 403)], expect=SRC_ERR)
+case("isolation source add A3 403 IP_NOT_ALLOWED with client_ip", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put({"error": "IP_NOT_ALLOWED", "message": "this address is not allowed", "client_ip": "203.0.113.7", "request_id": "r"}, 403)],
+     expect=SRC_ERR)
+case("isolation source add A3 403 IP_NOT_ALLOWED without client_ip", A + ["--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, sources_put({"error": "IP_NOT_ALLOWED", "message": "this address is not allowed", "client_ip": None, "request_id": "r"}, 403)],
+     expect=SRC_ERR)
+case("isolation source add A3 candidates 403 IP_NOT_ALLOWED", A + ["--source-project", "beta"],
+     fixtures=[{"method": "GET", "path": CAND_PATH, "status": 403, "body": {"error": "IP_NOT_ALLOWED", "message": "blocked", "client_ip": "198.51.100.2", "request_id": "r"}}],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH]})
+case("isolation source add A3 list 403 IP_NOT_ALLOWED", A + ["--source-project", UUID_PROJ_B],
+     fixtures=[sources_get({"error": "IP_NOT_ALLOWED", "message": "blocked", "client_ip": "198.51.100.2", "request_id": "r"}, 403)],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source add candidates api error", A + ["--source-project", "beta"], fixtures=[err("GET", CAND_PATH)], expect=SRC_ERR)
+case("isolation source add candidates malformed", A + ["--source-project", "beta"],
+     fixtures=[{"method": "GET", "path": CAND_PATH, "status": 200, "body": {"environments": "x"}}], expect=SRC_ERR)
+case("isolation source add list api error", A + ["--source-project", "beta"], fixtures=[cand_fx, err("GET", SRC_PATH, 404, {"detail": "environment not found"})], expect=SRC_ERR)
+case("isolation source add put api error 500", A + ["--source-project", "beta"], fixtures=[cand_fx, GET_MIXED, err("PUT", SRC_PATH)], expect=SRC_ERR)
+case("isolation source add put malformed response", A + ["--source-project", "beta"], fixtures=[cand_fx, GET_MIXED, sources_put({"isolation": None})], expect=SRC_ERR)
+
+# remove
+R = SRC + ["remove", "-e", "my-env"]
+LEFT = [MIXED[1], MIXED[2], MIXED[3]]
+PUT_LEFT = sources_put(sources_body(LEFT))
+case("isolation source remove hidden entry by id", R + ["--source-environment", UUID_HIDDEN],
+     fixtures=[GET_MIXED, sources_put(sources_body([MIXED[0], MIXED[1], MIXED[3]]))],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH, "PUT " + SRC_PATH],
+             "stdout_contains": "Allowed traffic sources updated: removed (hidden) " + UUID_HIDDEN})
+case("isolation source remove by name", R + ["--source-environment", "staging", "--source-project", "acme"],
+     fixtures=[cand_fx, GET_MIXED, sources_put(sources_body([MIXED[0], MIXED[2]]))],
+     expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source remove --json", R + ["--source-project", UUID_PROJ_A, "--json"], fixtures=[GET_MIXED, PUT_LEFT])
+case("isolation source remove isolation off", R + ["--source-project", UUID_PROJ_A],
+     fixtures=[GET_MIXED, sources_put(sources_body(LEFT, isolated=False, state="NOT_APPLIED", reason="ISOLATION_OFF"))])
+case("isolation source remove last entry", R + ["--source-environment", UUID_PROD],
+     fixtures=[sources_get(sources_body(ONE_ENV)), sources_put(sources_body([]))], expect={"exit": 0})
+case("isolation source remove A2 name ambiguous among candidates but once on the list", R + ["--source-environment", "production"],
+     fixtures=[cand_fx, GET_MIXED, PUT_LEFT], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source remove A2 name twice on the list", R + ["--source-environment", "production"],
+     fixtures=[cand_fx, sources_get(sources_body([src_env(UUID_PROD, "production", "acme"), src_env(UUID_PROD_B, "production", "beta")])), PUT_LEFT],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source remove A2 project/environment picks one of two", R + ["--source-environment", "beta/production"],
+     fixtures=[cand_fx, sources_get(sources_body([src_env(UUID_PROD, "production", "acme"), src_env(UUID_PROD_B, "production", "beta")])), PUT_LEFT],
+     expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source remove A2 name only among the candidates", R + ["--source-environment", "beta/production", "--source-project", "beta"],
+     fixtures=[cand_fx, GET_MIXED, PUT_LEFT],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source remove A2 unknown name", R + ["--source-environment", "nope"], fixtures=[cand_fx, GET_MIXED, PUT_LEFT],
+     expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source remove A2 one unknown name among valid ones", R + ["--source-environment", "staging", "--source-project", "nope"],
+     fixtures=[cand_fx, GET_MIXED, PUT_LEFT], expect={"exit": 1, "stdout": ""})
+case("isolation source remove not on the list by id", R + ["--source-environment", UUID_NEW, "--source-project", UUID_PROJ_B],
+     fixtures=[GET_MIXED, PUT_LEFT], expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source remove id of another kind", R + ["--source-project", UUID_PROD], fixtures=[GET_MIXED, PUT_LEFT],
+     expect={"exit": 0, "requests": ["GET /project/proj-1/environment", "GET " + SRC_PATH]})
+case("isolation source remove not on the list --json", R + ["--source-project", UUID_PROJ_B, "--json"], fixtures=[GET_MIXED, PUT_LEFT])
+case("isolation source remove no value", R, expect={"exit": 1, "stdout": "", "requests": []})
+case("isolation source remove 400 names a kept entry", R + ["--source-project", UUID_PROJ_A],
+     fixtures=[GET_MIXED, sources_put(dict(PROBLEM, detail="x", errors=[
+         {"code": "SOURCE_NOT_FOUND", "index": 1, "kind": "ENVIRONMENT", "id": UUID_HIDDEN, "message": "gone"}]), 400)], expect=SRC_ERR)
+case("isolation source remove 403 MANAGER hint", R + ["--source-project", UUID_PROJ_A],
+     fixtures=[GET_MIXED, sources_put({"status": 403, "detail": "you need MANAGER"}, 403)], expect=SRC_ERR)
+case("isolation source remove A3 403 IP_NOT_ALLOWED", R + ["--source-project", UUID_PROJ_A],
+     fixtures=[GET_MIXED, sources_put({"error": "IP_NOT_ALLOWED", "message": "this address is not allowed", "client_ip": "203.0.113.7", "request_id": "r"}, 403)],
+     expect=SRC_ERR)
+case("isolation source remove put api error", R + ["--source-project", UUID_PROJ_A], fixtures=[GET_MIXED, err("PUT", SRC_PATH, 409)], expect=SRC_ERR)
+case("isolation source remove list api error", R + ["--source-project", UUID_PROJ_A], fixtures=[err("GET", SRC_PATH)], expect=SRC_ERR)
+
+
 # stage
 S = [E, "stage"]
 case("stage list", S + ["list"])
