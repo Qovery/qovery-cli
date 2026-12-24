@@ -68,6 +68,7 @@ type shellSession struct {
 	command      []string
 	streams      func(ctx context.Context) (streams, error)
 	relayInput   func() io.Reader
+	dropInput    func(ctx context.Context) bool
 	closeConsole func()
 	exec         func(ctx context.Context, cred *credential, command []string, st streams) error
 	jitter       func() float64
@@ -86,7 +87,7 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	go func() {
 		select {
@@ -103,6 +104,7 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 		command:      req.Command,
 		streams:      console.streams,
 		relayInput:   console.relayInput,
+		dropInput:    console.dropInput,
 		closeConsole: console.close,
 		exec:         execInPod,
 		jitter:       rand.Float64,
@@ -164,11 +166,29 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 			}
 			s.notice.failed(fallback, "retrying")
 		}
-		if !s.clock.sleep(ctx, backoff(waits, s.jitter())) {
+		if !s.waitToReconnect(ctx, backoff(waits, s.jitter())) {
+			s.notice.say("Shell exited, not reconnecting.")
 			return nil, 0
 		}
 		waits++
 	}
+}
+
+// waitToReconnect returns false when the user stopped the shell during the wait.
+func (s *shellSession) waitToReconnect(ctx context.Context, wait time.Duration) bool {
+	ctx, endWait := context.WithCancel(ctx)
+	defer endWait()
+	stopped := make(chan bool, 1)
+	go func() {
+		stop := s.dropInput(ctx)
+		if stop {
+			endWait()
+		}
+		stopped <- stop
+	}()
+	waited := s.clock.sleep(ctx, wait)
+	endWait()
+	return !<-stopped && waited
 }
 
 // connectOnce runs one shell connection with a new credential. stable means it lasted stableConnection.
@@ -231,7 +251,7 @@ func execInPod(ctx context.Context, cred *credential, command []string, st strea
 }
 
 // terminal opens the console on the first connection. One goroutine reads stdin for the whole run and hands what it
-// read to each connection in turn, then to the relay: nothing it read is lost between them.
+// read to each connection in turn, then to the relay. Only the keys typed in a terminal between two connections are lost.
 type terminal struct {
 	notice     *notifier
 	stdin      io.Reader
@@ -276,6 +296,15 @@ func (t *terminal) relayInput() io.Reader {
 	return inputReader{ctx: context.Background(), input: t.input}
 }
 
+// dropInput drops what the user types until ctx ends, or returns true at once on a stop key. It does nothing when stdin
+// is piped, or a terminal not in raw mode yet: Ctrl+C is then a signal.
+func (t *terminal) dropInput(ctx context.Context) bool {
+	if !t.isTerminal || t.input == nil {
+		return false
+	}
+	return t.input.drop(ctx)
+}
+
 func (t *terminal) close() {
 	if t.console != nil {
 		_ = t.console.Reset()
@@ -302,6 +331,25 @@ type sharedInput struct {
 	mu      sync.Mutex
 	data    <-chan []byte
 	pending []byte
+}
+
+func (in *sharedInput) drop(ctx context.Context) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.pending = nil
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case keys, ok := <-in.data:
+			if !ok {
+				return false
+			}
+			if pkg.HasStopKey(keys) {
+				return true
+			}
+		}
+	}
 }
 
 // inputReader reads the shared input for one connection, and gives EOF once that connection is over.
