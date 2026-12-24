@@ -21,7 +21,7 @@ pub(crate) struct NetworkIsolationStatus {
 
 const NO_NETWORK_ISOLATION_STATUS: &str = "the API returned no network isolation status";
 
-fn state_words(state: &str) -> Option<&'static str> {
+pub(crate) fn state_words(state: &str) -> Option<&'static str> {
     Some(match state {
         "APPLIED" => "applied",
         "PENDING_REDEPLOY" => "waiting for a redeploy",
@@ -84,7 +84,7 @@ pub(crate) fn render_network_isolation_status(status: &NetworkIsolationStatus) -
 }
 
 /// Go `json.Marshal(networkIsolationStatus)`: keys in the struct's order, not sorted.
-fn network_isolation_status_json(status: &NetworkIsolationStatus) -> String {
+pub(crate) fn network_isolation_status_json(status: &NetworkIsolationStatus) -> String {
     let reason = match &status.reason {
         Some(reason) => go_json(&Value::String(reason.clone())),
         None => "null".to_string(),
@@ -97,7 +97,9 @@ fn network_isolation_status_json(status: &NetworkIsolationStatus) -> String {
 }
 
 /// Go `decodeNetworkIsolationStatus`: only a JSON object with a non-null `isolated` and `state`, whatever the content type.
-fn decode_network_isolation_status(body: &[u8]) -> Result<NetworkIsolationStatus, String> {
+pub(crate) fn decode_network_isolation_status(
+    body: &[u8],
+) -> Result<NetworkIsolationStatus, String> {
     let no_status = || NO_NETWORK_ISOLATION_STATUS.to_string();
     let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(body) else {
         return Err(no_status());
@@ -146,6 +148,7 @@ pub(crate) fn isolation() -> Command {
         .flag(Flag::string("project", "Project Name").short('p'))
         .flag(Flag::string("environment", "Environment Name").short('e'))
         .flag(Flag::bool("json", "JSON output"))
+        .subcommand(crate::isolation_source::source())
         .run(run_isolation)
 }
 

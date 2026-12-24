@@ -7,6 +7,7 @@
 //! * [`treeprint`]: port of `github.com/xlab/treeprint` (output of `deployment explain`)
 //! * [`env`]: `env ...` and `external-secret ...`
 //! * [`isolation`]: `isolation`, the network isolation status
+//! * [`isolation_source`]: `isolation source list|add|remove`, the allowed traffic sources
 //! * [`stage`]: `stage create|delete|edit|list|move|skip|unskip`
 
 mod actions;
@@ -15,6 +16,7 @@ mod deployment;
 pub mod deployment_log;
 mod env;
 mod isolation;
+mod isolation_source;
 mod stage;
 pub mod treeprint;
 
