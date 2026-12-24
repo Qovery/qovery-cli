@@ -620,15 +620,26 @@ func TestEnvironmentIsolationSourceA3PutForbiddenWithoutIPCodeHintsTheRole(t *te
 }
 
 func TestEnvironmentIsolationSourceA3ReadForbiddenIPNotAllowed(t *testing.T) {
-	for _, route := range []string{"GET"} {
-		mock, client := newSourcesMock(t)
-		mock.fail[route] = respondWith(http.StatusForbidden, "application/json", `{"error":"IP_NOT_ALLOWED","message":"blocked","client_ip":"198.51.100.2"}`)
-		_, err := editAllowedTrafficSources(client, "env-1", true, sourceValues{Environments: []string{"staging"}})
-		var failure *sourceCommandError
-		require.True(t, errors.As(err, &failure))
-		assert.Equal(t, []string{"blocked"}, errorTexts(failure.errs))
-		assert.Equal(t, []string{"the token can't be used from this address (198.51.100.2): it is outside the token's allowed IP ranges."}, failure.infos)
-		assert.Equal(t, []string{"GET /environment/env-1/allowedTrafficSourceCandidates"}, mock.requests)
+	cases := []struct {
+		name     string
+		values   sourceValues
+		requests []string
+	}{
+		{"candidates", sourceValues{Environments: []string{"staging"}}, []string{"GET /environment/env-1/allowedTrafficSourceCandidates"}},
+		{"list", sourceValues{Environments: []string{idStaging}}, []string{"GET /environment/env-1/allowedTrafficSources"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mock, client := newSourcesMock(t)
+			mock.fail["GET"] = respondWith(http.StatusForbidden, "application/json", `{"error":"IP_NOT_ALLOWED","message":"blocked","client_ip":"198.51.100.2"}`)
+			_, err := editAllowedTrafficSources(client, "env-1", true, c.values)
+			var failure *sourceCommandError
+			require.True(t, errors.As(err, &failure))
+			assert.Equal(t, []string{"blocked"}, errorTexts(failure.errs))
+			assert.Equal(t, []string{"the token can't be used from this address (198.51.100.2): it is outside the token's allowed IP ranges."}, failure.infos)
+			assert.NotContains(t, failure.infos, managerHint)
+			assert.Equal(t, c.requests, mock.requests)
+		})
 	}
 }
 
