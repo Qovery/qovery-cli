@@ -84,12 +84,14 @@ func TestEnvironmentIsolationSourceDecodeKnownStatesReasonsAndKinds(t *testing.T
 		_, ok := networkIsolationStateWords[string(state)]
 		require.True(t, ok, "no words for state %s", state)
 	}
-	reasons := []string{"NOT_ON_CLUSTER", "CHANGED_SINCE_LAST_DEPLOY", "ENVIRONMENT_STATUS"}
+	reasons := map[string]string{
+		"NOT_ON_CLUSTER":            "the source has no environment on this cluster: it allows nothing",
+		"CHANGED_SINCE_LAST_DEPLOY": "added or changed since the last deploy or restart: it applies at the next one",
+		"ENVIRONMENT_STATUS":        "follows the environment's status above",
+	}
 	require.Len(t, allowedTrafficSourceReasonSentences, len(reasons))
-	for _, reason := range reasons {
-		_, ok := allowedTrafficSourceReasonSentences[reason]
-		require.True(t, ok)
-		assert.Contains(t, renderSourceReason(&reason), "("+reason+")")
+	for reason, sentence := range reasons {
+		assert.Equal(t, sentence+" ("+reason+")", renderSourceReason(&reason))
 	}
 	for _, kind := range qovery.AllowedAllowedTrafficSourceKindEnumValues {
 		assert.NotContains(t, sourceKindWords(string(kind)), "doesn't know")

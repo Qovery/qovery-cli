@@ -1263,12 +1263,24 @@ mod tests {
 
     #[test]
     fn renders_states_reasons_and_kinds() {
-        for reason in [
-            "NOT_ON_CLUSTER",
-            "CHANGED_SINCE_LAST_DEPLOY",
-            "ENVIRONMENT_STATUS",
+        for (reason, sentence) in [
+            (
+                "NOT_ON_CLUSTER",
+                "the source has no environment on this cluster: it allows nothing",
+            ),
+            (
+                "CHANGED_SINCE_LAST_DEPLOY",
+                "added or changed since the last deploy or restart: it applies at the next one",
+            ),
+            (
+                "ENVIRONMENT_STATUS",
+                "follows the environment's status above",
+            ),
         ] {
-            assert!(render_source_reason(&Some(reason.into())).ends_with(&format!("({reason})")));
+            assert_eq!(
+                render_source_reason(&Some(reason.into())),
+                format!("{sentence} ({reason})")
+            );
         }
         assert_eq!(source_kind_words("TEAM"), UNKNOWN_KIND);
         assert_eq!(render_source_reason(&None), "");
