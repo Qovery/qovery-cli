@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -45,8 +46,12 @@ const (
 )
 
 var (
-	demoClusterName string
-	demoDebug       bool
+	demoClusterName       string
+	demoDebug             bool
+	demoTargetKubeContext string
+	demoKubeconfig        string
+	demoOrganizationID    string
+	demoSkipCatalog       bool
 )
 
 type demoAttempt struct {
@@ -66,44 +71,47 @@ var demoUpCmd = &cobra.Command{
 	Use:   "up",
 	Short: "Create a local k3d cluster running the Qovery Operator and Engine v2",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
-		attempt := newDemoAttempt()
-		attempt.capture(cmd, utils.DefaultEventName, utils.CommandExecutionProperties{})
+	Run:   runDemoUpCommand,
+}
 
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		context.AfterFunc(ctx, stop)
-		err := runDemoUp(ctx, cmd, &demoAttemptTelemetry{attempt: attempt, command: cmd}, attempt.id)
-		stop()
-		if err != nil && (attempt.canceled || errors.Is(err, errDemoInterrupted)) {
-			attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{
-				Result: demoPhaseResultCanceled,
-				Phase:  attempt.failedPhase,
-			})
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nDemo installation interrupted.")
-			os.Exit(130)
-		}
-		if err != nil {
-			errorCode, safeMessage := demoFailureDetails(err)
-			apiOperation, httpStatus := demoFailureAPIDetails(err)
-			attempt.capture(
-				cmd,
-				utils.EndOfExecutionErrorEventName,
-				utils.CommandExecutionProperties{
-					Result:           "failed",
-					Phase:            attempt.failedPhase,
-					ErrorCode:        errorCode,
-					SafeErrorMessage: safeMessage,
-					APIOperation:     apiOperation,
-					HTTPStatus:       httpStatus,
-				},
-			)
-			attempt.printFailureSummary(cmd, safeMessage)
-			utils.PrintlnError(err)
-			os.Exit(1)
-		}
+// runDemoUpCommand runs `qovery demo up` and `qovery admin demo up`.
+func runDemoUpCommand(cmd *cobra.Command, _ []string) {
+	attempt := newDemoAttempt()
+	attempt.capture(cmd, utils.DefaultEventName, utils.CommandExecutionProperties{})
 
-		attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{Result: "succeeded"})
-	},
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	err := runDemoUp(ctx, cmd, &demoAttemptTelemetry{attempt: attempt, command: cmd}, attempt.id)
+	stop()
+	if err != nil && (attempt.canceled || errors.Is(err, errDemoInterrupted)) {
+		attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{
+			Result: demoPhaseResultCanceled,
+			Phase:  attempt.failedPhase,
+		})
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nDemo installation interrupted.")
+		os.Exit(130)
+	}
+	if err != nil {
+		errorCode, safeMessage := demoFailureDetails(err)
+		apiOperation, httpStatus := demoFailureAPIDetails(err)
+		attempt.capture(
+			cmd,
+			utils.EndOfExecutionErrorEventName,
+			utils.CommandExecutionProperties{
+				Result:           "failed",
+				Phase:            attempt.failedPhase,
+				ErrorCode:        errorCode,
+				SafeErrorMessage: safeMessage,
+				APIOperation:     apiOperation,
+				HTTPStatus:       httpStatus,
+			},
+		)
+		attempt.printFailureSummary(cmd, safeMessage)
+		utils.PrintlnError(err)
+		os.Exit(1)
+	}
+
+	attempt.capture(cmd, utils.EndOfExecutionEventName, utils.CommandExecutionProperties{Result: "succeeded"})
 }
 
 func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, diagnosticID string) error {
@@ -122,13 +130,12 @@ func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, d
 			fmt.Errorf("authentication failed; run `qovery auth` first: %w", err),
 		)
 	}
-	organizationID, organizationName, err := utils.CurrentOrganization(true)
+	if err := validateDemoKubeTarget(demoTargetKubeContext, demoKubeconfig); err != nil {
+		return newDemoFailure(demoErrorInvalidKubeTarget, "The kube context options are invalid.", err)
+	}
+	organizationID, organizationName, err := resolveDemoOrganization(demoOrganizationID, demoTargetKubeContext != "")
 	if err != nil {
-		return newDemoFailure(
-			demoErrorOrganization,
-			"The current organization could not be resolved.",
-			fmt.Errorf("cannot resolve the current organization: %w", err),
-		)
+		return newDemoFailure(demoErrorOrganization, "The current organization could not be resolved.", err)
 	}
 	if err := validateDemoClusterName(demoClusterName); err != nil {
 		return newDemoFailure(demoErrorInvalidClusterName, "The cluster name is invalid.", err)
@@ -146,24 +153,23 @@ func runDemoUp(ctx context.Context, cmd *cobra.Command, progress demoProgress, d
 		log:   debugLog,
 		debug: demoDebug,
 	}
+	local := newDemoLocalCommands(runner, filepath.Dir(debugLogsPath), demoClusterName, demoTargetKubeContext, demoKubeconfig)
+	local.debugLog = debugLog
 	orchestrator := demoOrchestrator{
-		api: &demoQoveryAPI{client: utils.GetQoveryClient(tokenType, token)},
-		local: &demoLocalCommands{
-			runner:      runner,
-			goos:        runtime.GOOS,
-			tempDir:     filepath.Dir(debugLogsPath),
-			kubeContext: demoKubeContext(demoClusterName),
-			debugLog:    debugLog,
-		},
+		api:      &demoQoveryAPI{client: utils.GetQoveryClient(tokenType, token)},
+		local:    local,
 		clock:    demoSystemClock{},
 		out:      io.MultiWriter(terminalOutput, debugLog),
 		progress: progress,
 	}
 	err = orchestrator.Up(ctx, demoConfig{
-		OrganizationID:   string(organizationID),
-		OrganizationName: string(organizationName),
-		ClusterName:      demoClusterName,
-		CPUArchitecture:  detectArchitecture(),
+		OrganizationID:      string(organizationID),
+		OrganizationName:    string(organizationName),
+		ClusterName:         demoClusterName,
+		CPUArchitecture:     detectArchitecture(),
+		ExistingKubeContext: demoTargetKubeContext,
+		Kubeconfig:          demoKubeconfig,
+		SkipCatalog:         demoSkipCatalog,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(debugLog, "\nERROR: %v\n", err)
@@ -271,6 +277,29 @@ func demoSafeUsername() string {
 		return "qovery"
 	}
 	return value
+}
+
+func validateDemoKubeTarget(kubeContext string, kubeconfig string) error {
+	if kubeconfig != "" && kubeContext == "" {
+		return errors.New("--kubeconfig requires --kube-context")
+	}
+	return nil
+}
+
+// resolveDemoOrganization never prompts with an existing kube context: it runs unattended, e.g. in a Kubernetes Job.
+// resolveDemoOrganization returns the organization ID and, when it comes from the CLI context, its name.
+func resolveDemoOrganization(organizationID string, existingKubeContext bool) (utils.Id, utils.Name, error) {
+	if organizationID != "" {
+		return utils.Id(organizationID), "", nil
+	}
+	id, name, err := utils.CurrentOrganization(!existingKubeContext)
+	if err != nil {
+		if existingKubeContext {
+			return "", "", fmt.Errorf("cannot resolve the current organization; pass --organization-id or run `qovery context set`: %w", err)
+		}
+		return "", "", fmt.Errorf("cannot resolve the current organization: %w", err)
+	}
+	return id, name, nil
 }
 
 func validateDemoClusterName(name string) error {
@@ -655,6 +684,8 @@ type demoCommandRunner interface {
 	LookPath(string) error
 	Run(context.Context, string, ...string) ([]byte, error)
 	RunQuiet(context.Context, string, ...string) ([]byte, error)
+	// RunQuietStdout is RunQuiet returning stdout only, for output parsed as JSON: a warning on stderr would break it.
+	RunQuietStdout(context.Context, string, ...string) ([]byte, error)
 	RunUnlogged(context.Context, string, ...string) ([]byte, error)
 	RunSilent(context.Context, string, ...string) ([]byte, error)
 }
@@ -678,6 +709,10 @@ func (r *demoExecRunner) RunQuiet(ctx context.Context, name string, args ...stri
 	return r.run(ctx, false, name, args...)
 }
 
+func (r *demoExecRunner) RunQuietStdout(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.executeOutput(ctx, false, true, false, true, name, args...)
+}
+
 // RunUnlogged keeps the output out of the debug log, which is uploaded on failure.
 func (r *demoExecRunner) RunUnlogged(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.execute(ctx, false, false, false, name, args...)
@@ -694,6 +729,12 @@ func (r *demoExecRunner) run(ctx context.Context, visible bool, name string, arg
 }
 
 func (r *demoExecRunner) execute(ctx context.Context, visible bool, logOutput bool, silent bool, name string, args ...string) ([]byte, error) {
+	return r.executeOutput(ctx, visible, logOutput, silent, false, name, args...)
+}
+
+// executeOutput returns stdout and stderr, or stdout only when stdoutOnly is set. Logs and the output shown on
+// failure always have both.
+func (r *demoExecRunner) executeOutput(ctx context.Context, visible bool, logOutput bool, silent bool, stdoutOnly bool, name string, args ...string) ([]byte, error) {
 	commandLine := strings.Join(append([]string{name}, args...), " ")
 	if r.log != nil {
 		_, _ = fmt.Fprintf(r.log, "$ %s\n", commandLine)
@@ -720,6 +761,13 @@ func (r *demoExecRunner) execute(ctx context.Context, visible bool, logOutput bo
 	}
 	command.Stdout = io.MultiWriter(writers...)
 	command.Stderr = command.Stdout
+	var stdout bytes.Buffer
+	if stdoutOnly {
+		// Two pipes mean two copying goroutines: the shared writers must not be written at once.
+		combined := &demoLockedWriter{writer: io.MultiWriter(writers...)}
+		command.Stdout = io.MultiWriter(combined, &stdout)
+		command.Stderr = combined
+	}
 	err := command.Run()
 	if err != nil && !streamOutput && !silent && r.out != nil {
 		if !showCommand {
@@ -727,7 +775,22 @@ func (r *demoExecRunner) execute(ctx context.Context, visible bool, logOutput bo
 		}
 		_, _ = r.out.Write(output.Bytes())
 	}
+	if stdoutOnly {
+		return stdout.Bytes(), err
+	}
 	return output.Bytes(), err
+}
+
+// demoLockedWriter serializes writes coming from several goroutines.
+type demoLockedWriter struct {
+	mu     sync.Mutex
+	writer io.Writer
+}
+
+func (w *demoLockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writer.Write(p)
 }
 
 type demoLocalCommands struct {
@@ -736,21 +799,66 @@ type demoLocalCommands struct {
 	tempDir     string
 	kubeContext string
 	debugLog    io.Writer
+	kubeconfig  string
+	// existingCluster is set when kubeContext was given by the user: docker and k3d are not needed.
+	existingCluster bool
+}
+
+func newDemoLocalCommands(runner demoCommandRunner, tempDir string, clusterName string, kubeContext string, kubeconfig string) *demoLocalCommands {
+	local := &demoLocalCommands{
+		runner:      runner,
+		goos:        runtime.GOOS,
+		tempDir:     tempDir,
+		kubeContext: demoKubeContext(clusterName),
+	}
+	if kubeContext != "" {
+		local.kubeContext = kubeContext
+		local.kubeconfig = kubeconfig
+		local.existingCluster = true
+	}
+	return local
 }
 
 func demoKubeContext(clusterName string) string {
 	return "k3d-" + clusterName
 }
 
+func (l *demoLocalCommands) helmTarget() []string {
+	return demoHelmTarget(l.kubeContext, l.kubeconfig)
+}
+
+func demoHelmTarget(kubeContext string, kubeconfig string) []string {
+	target := []string{"--kube-context", kubeContext}
+	if kubeconfig != "" {
+		target = append(target, "--kubeconfig", kubeconfig)
+	}
+	return target
+}
+
+func (l *demoLocalCommands) kubectlTarget() []string {
+	target := []string{"--context", l.kubeContext}
+	if l.kubeconfig != "" {
+		target = append(target, "--kubeconfig", l.kubeconfig)
+	}
+	return target
+}
+
 func (l *demoLocalCommands) CheckDependencies(ctx context.Context) error {
+	dependencies := []string{"docker", "k3d", "helm", "kubectl"}
+	if l.existingCluster {
+		dependencies = []string{"helm", "kubectl"}
+	}
 	var missing []string
-	for _, dependency := range []string{"docker", "k3d", "helm", "kubectl"} {
+	for _, dependency := range dependencies {
 		if err := l.runner.LookPath(dependency); err != nil {
 			missing = append(missing, dependency)
 		}
 	}
 	if len(missing) > 0 {
 		return missingDemoDependenciesError(l.goos, missing)
+	}
+	if l.existingCluster {
+		return nil
 	}
 	if _, err := l.runner.RunQuiet(ctx, "docker", "info"); err != nil {
 		return newDemoFailure(demoErrorDockerNotRunning, "Docker is not running.", errors.New("docker is not running"))
@@ -966,7 +1074,9 @@ func (l *demoLocalCommands) EnsureLoopback(ctx context.Context) error {
 
 func (l *demoLocalCommands) LegacyQoveryReleaseExists(ctx context.Context) (bool, error) {
 	// Helm 4 removed `helm list --all`; listing every status explicitly works on Helm 3 and 4.
-	output, err := l.runner.RunQuiet(ctx, "helm", "list", "--kube-context", l.kubeContext, "--namespace", "qovery", "--deployed", "--failed", "--pending", "--superseded", "--uninstalling", "--output", "json", "--filter", "^qovery$")
+	args := append([]string{"list"}, l.helmTarget()...)
+	args = append(args, "--namespace", "qovery", "--deployed", "--failed", "--pending", "--superseded", "--uninstalling", "--output", "json", "--filter", "^qovery$")
+	output, err := l.runner.RunQuietStdout(ctx, "helm", args...)
 	if err != nil {
 		return false, commandFailed("helm list", err)
 	}
@@ -984,16 +1094,15 @@ func (l *demoLocalCommands) LegacyQoveryReleaseExists(ctx context.Context) (bool
 	return false, nil
 }
 
-func buildDemoHelmArgs(bootstrap demoBootstrap, valuesPath string, kubeContext string) ([]string, error) {
+func buildDemoHelmArgs(bootstrap demoBootstrap, valuesPath string, target []string) ([]string, error) {
 	if strings.TrimSpace(bootstrap.ReleaseName) == "" || strings.TrimSpace(bootstrap.ChartReference) == "" || strings.TrimSpace(bootstrap.ChartVersion) == "" || strings.TrimSpace(bootstrap.Namespace) == "" {
 		return nil, errors.New("operator bootstrap is missing structured Helm fields")
 	}
 	if path.Base(strings.TrimSuffix(bootstrap.ChartReference, "/")) == "qovery" {
 		return nil, errors.New("refusing to install the legacy Qovery umbrella chart")
 	}
-	return []string{
-		"upgrade", "--install",
-		"--kube-context", kubeContext,
+	args := append([]string{"upgrade", "--install"}, target...)
+	return append(args,
 		bootstrap.ReleaseName,
 		bootstrap.ChartReference,
 		"--version", bootstrap.ChartVersion,
@@ -1003,7 +1112,7 @@ func buildDemoHelmArgs(bootstrap demoBootstrap, valuesPath string, kubeContext s
 		"--atomic",
 		"--wait",
 		"--timeout", "15m",
-	}, nil
+	), nil
 }
 
 func (l *demoLocalCommands) InstallOperator(ctx context.Context, bootstrap demoBootstrap) error {
@@ -1024,7 +1133,7 @@ func (l *demoLocalCommands) InstallOperator(ctx context.Context, bootstrap demoB
 	if err := file.Close(); err != nil {
 		return errors.New("cannot close temporary Operator values file")
 	}
-	args, err := buildDemoHelmArgs(bootstrap, path, l.kubeContext)
+	args, err := buildDemoHelmArgs(bootstrap, path, l.helmTarget())
 	if err != nil {
 		return err
 	}
@@ -1035,7 +1144,8 @@ func (l *demoLocalCommands) InstallOperator(ctx context.Context, bootstrap demoB
 }
 
 func (l *demoLocalCommands) ValidateWorkloads(ctx context.Context, namespace string) error {
-	output, err := l.runner.RunQuiet(ctx, "kubectl", "--context", l.kubeContext, "--namespace", namespace, "get", "deployments", "--output", "json")
+	args := append(l.kubectlTarget(), "--namespace", namespace, "get", "deployments", "--output", "json")
+	output, err := l.runner.RunQuiet(ctx, "kubectl", args...)
 	if err != nil {
 		return commandFailed("kubectl get deployments", err)
 	}
@@ -1123,6 +1233,10 @@ func uploadErrorLogs(tokenType utils.AccessTokenType, token utils.AccessToken, o
 	endpoint := fmt.Sprintf("%s/admin/demoDebugLog?%s", client.GetConfig().Servers[0].URL, query.Encode())
 
 	err := postDemoDebugLog(&http.Client{Timeout: 30 * time.Second}, endpoint, utils.GetAuthorizationHeaderValue(tokenType, token), payload, demoDebugLogRetryDelay)
+	if isDemoDebugLogUnsupported(err) {
+		// Non-production APIs may not expose the endpoint: the upload is best effort.
+		return
+	}
 	if err != nil {
 		utils.PrintlnError(fmt.Errorf("error uploading debug logs: %w", err))
 		if isDemoDebugLogAuthFailure(err) {
@@ -1171,6 +1285,11 @@ func postDemoDebugLogOnce(httpClient *http.Client, endpoint string, authorizatio
 	body, _ := io.ReadAll(response.Body)
 	uploadErr := &demoDebugLogUploadError{status: response.Status, statusCode: response.StatusCode, body: body}
 	return response.StatusCode >= http.StatusInternalServerError, uploadErr
+}
+
+func isDemoDebugLogUnsupported(err error) bool {
+	var uploadErr *demoDebugLogUploadError
+	return errors.As(err, &uploadErr) && uploadErr.statusCode == http.StatusNotFound
 }
 
 func isDemoDebugLogAuthFailure(err error) bool {
