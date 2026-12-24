@@ -178,16 +178,19 @@ async fn run(req: ShellRequest, path: &str, interactive: bool, io: Io) {
             }
         }
     }
-    // Go delivers both events as os.Interrupt on Windows
+    // Go delivers CTRL_CLOSE_EVENT as SIGTERM on Windows, the two others as os.Interrupt
     #[cfg(windows)]
     {
-        use tokio::signal::windows::{ctrl_break, ctrl_c};
-        if let (Ok(mut ctrl_c), Ok(mut ctrl_break)) = (ctrl_c(), ctrl_break()) {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
+        if let (Ok(mut ctrl_c), Ok(mut ctrl_break), Ok(mut ctrl_close)) =
+            (ctrl_c(), ctrl_break(), ctrl_close())
+        {
             let st = state.clone();
             tokio::spawn(async move {
                 tokio::select! {
                     _ = ctrl_c.recv() => {}
                     _ = ctrl_break.recv() => {}
+                    _ = ctrl_close.recv() => {}
                 }
                 st.stop();
             });

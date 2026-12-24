@@ -79,8 +79,17 @@ func startShell(t *testing.T, dial shellDialer, delay time.Duration, piped io.Re
 
 func (s *runningShell) press(keys string) {
 	s.t.Helper()
-	_, err := s.typed.Write([]byte(keys))
-	require.NoError(s.t, err)
+	written := make(chan error, 1)
+	go func() {
+		_, err := s.typed.Write([]byte(keys))
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		require.NoError(s.t, err)
+	case <-time.After(5 * time.Second):
+		s.t.Fatalf("the shell stopped reading the keyboard: %q not read after 5 s", keys)
+	}
 }
 
 // waitUntilRead returns once the shell handled every key pressed so far and reads the keyboard again.

@@ -152,6 +152,21 @@ func (h *shellHarness) rawTerminal() *io.PipeWriter {
 	return keyboard
 }
 
+func press(t *testing.T, keyboard io.Writer, keys string) {
+	t.Helper()
+	written := make(chan error, 1)
+	go func() {
+		_, err := keyboard.Write([]byte(keys))
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the shell stopped reading the keyboard: %q not read after 5 s", keys)
+	}
+}
+
 func (h *shellHarness) use(term *terminal) {
 	h.session.streams, h.session.relayInput, h.session.dropInput, h.session.closeConsole = term.streams, term.relayInput, term.dropInput, term.close
 }
@@ -349,11 +364,9 @@ func TestDirectShellDropsKeysTypedDuringTheBackoffWait(t *testing.T) {
 	})
 	keyboard = h.rawTerminal()
 	h.session.clock.sleep = func(context.Context, time.Duration) bool {
-		_, err := keyboard.Write([]byte("typed while down"))
-		assert.NoError(t, err)
+		press(t, keyboard, "typed while down")
 		// An empty write returns once the previous keys were taken.
-		_, err = keyboard.Write(nil)
-		assert.NoError(t, err)
+		press(t, keyboard, "")
 		return true
 	}
 
