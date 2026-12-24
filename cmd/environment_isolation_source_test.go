@@ -283,7 +283,7 @@ func TestEnvironmentIsolationSourceA1NameHoldingASlashResolves(t *testing.T) {
 	}}
 	_, errs = resolveSourceValues(true, sourcesOf(), candidates, sourceValues{Environments: []string{"a/b/c/d"}})
 	assert.Equal(t, []string{
-		"environment a/b/c/d matches several environments: a/b/c/d (" + idProdB + "), a/b/c/d (" + idProd + "): pass project/environment or the id",
+		"environment a/b/c/d matches several environments: a/b/c/d (" + idProdB + "), a/b/c/d (" + idProd + "): pass the id",
 	}, errorTexts(errs))
 }
 
@@ -714,4 +714,30 @@ func TestEnvironmentIsolationSourceUppercaseIDIsSentLowercase(t *testing.T) {
 	_, err := editAllowedTrafficSources(client, "env-1", true, sourceValues{Environments: []string{strings.ToUpper(idStaging)}})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"sources":[{"kind":"ENVIRONMENT","id":"`+idStaging+`"}]}`, mock.bodies[len(mock.bodies)-1])
+}
+
+func TestEnvironmentIsolationSourceA1LiteralNameAndProjectFormBothMatch(t *testing.T) {
+	candidates := trafficSourceCandidates{Environments: []trafficSourceEnvironmentCandidate{
+		{Id: idProd, Name: "beta/production", ProjectName: "acme"},
+		{Id: idProdB, Name: "production", ProjectName: "beta"},
+	}}
+	_, errs := resolveSourceValues(true, sourcesOf(), candidates, sourceValues{Environments: []string{"beta/production"}})
+	assert.Equal(t, []string{
+		"environment beta/production matches several environments: acme/beta/production (" + idProd + "), beta/production (" + idProdB + "): pass the id",
+	}, errorTexts(errs))
+
+	resolved, errs := resolveSourceValues(true, sourcesOf(), candidates, sourceValues{Environments: []string{"acme/beta/production", idProdB}})
+	require.Empty(t, errs)
+	assert.Equal(t, trafficSourceRef{Kind: sourceKindEnvironment, Id: idProd}, resolved[0].Ref)
+}
+
+func TestEnvironmentIsolationSourceA1LiteralNameInTwoProjectsAsksForProjectOrID(t *testing.T) {
+	candidates := trafficSourceCandidates{Environments: []trafficSourceEnvironmentCandidate{
+		{Id: idProd, Name: "a/b", ProjectName: "acme"},
+		{Id: idProdB, Name: "a/b", ProjectName: "beta"},
+	}}
+	_, errs := resolveSourceValues(true, sourcesOf(), candidates, sourceValues{Environments: []string{"a/b"}})
+	assert.Equal(t, []string{
+		"environment a/b matches several environments: acme/a/b (" + idProd + "), beta/a/b (" + idProdB + "): pass project/environment or the id",
+	}, errorTexts(errs))
 }

@@ -618,6 +618,18 @@ case("isolation source add A1 name holding a slash", A + ["--source-environment"
 case("isolation source add A1 not found", A + ["--source-environment", "nope", "--source-environment", "acme/nope", "--source-project", "nope"],
      fixtures=[cand_fx, GET_MIXED],
      expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+AMBIG_CAND = {"environments": [
+    {"id": UUID_PROD, "name": "beta/production", "project_id": "p-acme", "project_name": "acme"},
+    {"id": UUID_PROD_B, "name": "production", "project_id": "p-beta", "project_name": "beta"},
+    {"id": UUID_STAGING, "name": "a/b", "project_id": "p-acme", "project_name": "acme"},
+    {"id": UUID_SLASH, "name": "a/b", "project_id": "p-beta", "project_name": "beta"}], "projects": []}
+ambig_fx = {"method": "GET", "path": CAND_PATH, "status": 200, "body": AMBIG_CAND}
+case("isolation source add A1 literal name and project/environment both match", A + ["--source-environment", "beta/production"],
+     fixtures=[ambig_fx, GET_MIXED, PUT_OK], expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
+case("isolation source add A1 literal name resolved by its project", A + ["--source-environment", "acme/beta/production"],
+     fixtures=[ambig_fx, sources_get(sources_body(ONE_ENV)), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+case("isolation source add A1 literal name in two projects", A + ["--source-environment", "a/b"],
+     fixtures=[ambig_fx, GET_MIXED, PUT_OK], expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
 case("isolation source add one bad value writes nothing", A + ["--source-environment", "staging", "--source-environment", "nope"],
      fixtures=[cand_fx, sources_get(sources_body(ONE_ENV)), PUT_OK],
      expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})

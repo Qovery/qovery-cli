@@ -744,14 +744,18 @@ fn is_uuid(value: &str) -> bool {
         })
 }
 
-/// Go `matchSourceName`: an environment value with a "/" and no entry named so is tried as project/environment at every "/".
+/// Go `matchSourceName`: entries named exactly `value`, and for an environment value every project/environment split at a "/"; each entry once.
 fn match_source_name(kind: &str, value: &str, entries: &[Entry]) -> Vec<Entry> {
-    let mut matches: Vec<Entry> = entries
-        .iter()
-        .filter(|e| e.name == value)
-        .cloned()
-        .collect();
-    if !matches.is_empty() || kind != KIND_ENVIRONMENT {
+    let mut matches: Vec<Entry> = Vec::new();
+    let mut keep = |entry: &Entry| {
+        if !matches.iter().any(|m| m.id == entry.id) {
+            matches.push(entry.clone());
+        }
+    };
+    for entry in entries.iter().filter(|e| e.name == value) {
+        keep(entry);
+    }
+    if kind != KIND_ENVIRONMENT {
         return matches;
     }
     for (i, c) in value.char_indices() {
@@ -760,7 +764,7 @@ fn match_source_name(kind: &str, value: &str, entries: &[Entry]) -> Vec<Entry> {
         }
         for entry in entries {
             if entry.project == value[..i] && entry.name == value[i + 1..] {
-                matches.push(entry.clone());
+                keep(entry);
             }
         }
     }
@@ -784,9 +788,15 @@ fn describe_source_matches(kind: &str, matches: &[Entry]) -> String {
 fn ambiguous_source_error(kind: &str, value: &str, matches: &[Entry]) -> String {
     let described = describe_source_matches(kind, matches);
     if kind == KIND_ENVIRONMENT {
-        format!(
-            "environment {value} matches several environments: {described}: pass project/environment or the id"
-        )
+        let hint = if matches
+            .iter()
+            .any(|m| format!("{}/{}", m.project, m.name) == value)
+        {
+            "pass the id"
+        } else {
+            "pass project/environment or the id"
+        };
+        format!("environment {value} matches several environments: {described}: {hint}")
     } else {
         format!("project {value} matches several projects: {described}: pass the id")
     }
@@ -1571,7 +1581,74 @@ mod tests {
         assert_eq!(
             errs,
             [format!(
-                "environment a/b/c/d matches several environments: a/b/c/d ({ID_PROD_B}), a/b/c/d ({ID_PROD}): pass project/environment or the id"
+                "environment a/b/c/d matches several environments: a/b/c/d ({ID_PROD_B}), a/b/c/d ({ID_PROD}): pass the id"
+            )]
+        );
+    }
+
+    #[test]
+    fn a1_literal_name_and_project_form_both_match() {
+        let candidates = Candidates {
+            environments: vec![
+                EnvironmentCandidate {
+                    id: ID_PROD.into(),
+                    name: "beta/production".into(),
+                    project_name: "acme".into(),
+                },
+                EnvironmentCandidate {
+                    id: ID_PROD_B.into(),
+                    name: "production".into(),
+                    project_name: "beta".into(),
+                },
+            ],
+            projects: vec![],
+        };
+        let (_, errs) = resolve_source_values(
+            true,
+            &sources_of(vec![]),
+            &candidates,
+            &values(&["beta/production"], &[]),
+        );
+        assert_eq!(
+            errs,
+            [format!(
+                "environment beta/production matches several environments: acme/beta/production ({ID_PROD}), beta/production ({ID_PROD_B}): pass the id"
+            )]
+        );
+        let (resolved, errs) = resolve_source_values(
+            true,
+            &sources_of(vec![]),
+            &candidates,
+            &values(&["acme/beta/production"], &[]),
+        );
+        assert!(errs.is_empty());
+        assert_eq!(
+            resolved[0].reference,
+            SourceRef::new(KIND_ENVIRONMENT, ID_PROD)
+        );
+    }
+
+    #[test]
+    fn a1_literal_name_in_two_projects_asks_for_project_or_id() {
+        let env = |id: &str, project: &str| EnvironmentCandidate {
+            id: id.into(),
+            name: "a/b".into(),
+            project_name: project.into(),
+        };
+        let candidates = Candidates {
+            environments: vec![env(ID_PROD, "acme"), env(ID_PROD_B, "beta")],
+            projects: vec![],
+        };
+        let (_, errs) = resolve_source_values(
+            true,
+            &sources_of(vec![]),
+            &candidates,
+            &values(&["a/b"], &[]),
+        );
+        assert_eq!(
+            errs,
+            [format!(
+                "environment a/b matches several environments: acme/a/b ({ID_PROD}), beta/a/b ({ID_PROD_B}): pass project/environment or the id"
             )]
         );
     }

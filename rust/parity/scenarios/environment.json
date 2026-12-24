@@ -8990,6 +8990,633 @@
    }
   },
   {
+   "name": "isolation source add A1 literal name and project/environment both match",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-e",
+    "my-env",
+    "--source-environment",
+    "beta/production"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSourceCandidates",
+     "status": 200,
+     "body": {
+      "environments": [
+       {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "beta/production",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       },
+       {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "a/b",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "55555555-5555-5555-5555-555555555555",
+        "name": "a/b",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       }
+      ],
+      "projects": []
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "acme",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "44444444-4444-4444-4444-444444444444",
+        "name": null,
+        "visible": false,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": null,
+        "state": "NOT_APPLIED",
+        "reason": "NOT_ON_CLUSTER"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "staging",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "PENDING_REDEPLOY",
+        "reason": "CHANGED_SINCE_LAST_DEPLOY"
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "acme",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "44444444-4444-4444-4444-444444444444",
+        "name": null,
+        "visible": false,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": null,
+        "state": "NOT_APPLIED",
+        "reason": "NOT_ON_CLUSTER"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "staging",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "PENDING_REDEPLOY",
+        "reason": "CHANGED_SINCE_LAST_DEPLOY"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-beta",
+        "project_name": "beta",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "name": "beta",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "GET /environment/env-1/allowedTrafficSourceCandidates",
+     "GET /environment/env-1/allowedTrafficSources"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A1 literal name resolved by its project",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-e",
+    "my-env",
+    "--source-environment",
+    "acme/beta/production"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSourceCandidates",
+     "status": 200,
+     "body": {
+      "environments": [
+       {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "beta/production",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       },
+       {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "a/b",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "55555555-5555-5555-5555-555555555555",
+        "name": "a/b",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       }
+      ],
+      "projects": []
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "acme",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "44444444-4444-4444-4444-444444444444",
+        "name": null,
+        "visible": false,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": null,
+        "state": "NOT_APPLIED",
+        "reason": "NOT_ON_CLUSTER"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "staging",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "PENDING_REDEPLOY",
+        "reason": "CHANGED_SINCE_LAST_DEPLOY"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-beta",
+        "project_name": "beta",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "name": "beta",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /project/proj-1/environment",
+     "GET /environment/env-1/allowedTrafficSourceCandidates",
+     "GET /environment/env-1/allowedTrafficSources",
+     "PUT /environment/env-1/allowedTrafficSources"
+    ]
+   }
+  },
+  {
+   "name": "isolation source add A1 literal name in two projects",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "add",
+    "-e",
+    "my-env",
+    "--source-environment",
+    "a/b"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSourceCandidates",
+     "status": 200,
+     "body": {
+      "environments": [
+       {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "beta/production",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       },
+       {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "a/b",
+        "project_id": "p-acme",
+        "project_name": "acme"
+       },
+       {
+        "id": "55555555-5555-5555-5555-555555555555",
+        "name": "a/b",
+        "project_id": "p-beta",
+        "project_name": "beta"
+       }
+      ],
+      "projects": []
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "acme",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "44444444-4444-4444-4444-444444444444",
+        "name": null,
+        "visible": false,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": null,
+        "state": "NOT_APPLIED",
+        "reason": "NOT_ON_CLUSTER"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "staging",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "PENDING_REDEPLOY",
+        "reason": "CHANGED_SINCE_LAST_DEPLOY"
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    },
+    {
+     "method": "PUT",
+     "path": "/environment/env-1/allowedTrafficSources",
+     "status": 200,
+     "body": {
+      "cluster_id": "cluster-1",
+      "cluster_name": "my-cluster",
+      "isolation": {
+       "isolated": true,
+       "state": "PENDING_REDEPLOY",
+       "reason": "SETTINGS_CHANGED"
+      },
+      "sources": [
+       {
+        "kind": "ENVIRONMENT",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "name": "acme",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "44444444-4444-4444-4444-444444444444",
+        "name": null,
+        "visible": false,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": null,
+        "state": "NOT_APPLIED",
+        "reason": "NOT_ON_CLUSTER"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "33333333-3333-3333-3333-333333333333",
+        "name": "staging",
+        "visible": true,
+        "project_id": "p-acme",
+        "project_name": "acme",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "PENDING_REDEPLOY",
+        "reason": "CHANGED_SINCE_LAST_DEPLOY"
+       },
+       {
+        "kind": "ENVIRONMENT",
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "production",
+        "visible": true,
+        "project_id": "p-beta",
+        "project_name": "beta",
+        "cluster_id": "cluster-1",
+        "cluster_name": "my-cluster",
+        "environment_count_on_cluster": null,
+        "state": "APPLIED",
+        "reason": null
+       },
+       {
+        "kind": "PROJECT",
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "name": "beta",
+        "visible": true,
+        "project_id": null,
+        "project_name": null,
+        "cluster_id": null,
+        "cluster_name": null,
+        "environment_count_on_cluster": 2,
+        "state": "APPLIED",
+        "reason": null
+       }
+      ],
+      "removed_since_last_deploy": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout": "",
+    "requests": [
+     "GET /project/proj-1/environment",
+     "GET /environment/env-1/allowedTrafficSourceCandidates",
+     "GET /environment/env-1/allowedTrafficSources"
+    ]
+   }
+  },
+  {
    "name": "isolation source add one bad value writes nothing",
    "args": [
     "environment",

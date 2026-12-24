@@ -491,16 +491,23 @@ func isUUID(value string) bool {
 	return true
 }
 
-// matchSourceName takes the entries named exactly value. An environment value with a "/" and no such entry is tried
-// as project/environment at every "/", so a name holding a "/" still resolves.
+// matchSourceName takes the entries named exactly value. An environment value with a "/" also matches as project/environment
+// at every "/", so a name holding a "/" still resolves; both kinds of match are kept, each entry once.
 func matchSourceName(kind string, value string, entries []sourceEntry) []sourceEntry {
 	var matches []sourceEntry
-	for _, entry := range entries {
-		if entry.Name == value {
+	seen := map[string]bool{}
+	keep := func(entry sourceEntry) {
+		if !seen[entry.Id] {
+			seen[entry.Id] = true
 			matches = append(matches, entry)
 		}
 	}
-	if len(matches) > 0 || kind != sourceKindEnvironment {
+	for _, entry := range entries {
+		if entry.Name == value {
+			keep(entry)
+		}
+	}
+	if kind != sourceKindEnvironment {
 		return matches
 	}
 	for i, c := range value {
@@ -509,7 +516,7 @@ func matchSourceName(kind string, value string, entries []sourceEntry) []sourceE
 		}
 		for _, entry := range entries {
 			if entry.Project == value[:i] && entry.Name == value[i+1:] {
-				matches = append(matches, entry)
+				keep(entry)
 			}
 		}
 	}
@@ -530,7 +537,13 @@ func describeSourceMatches(kind string, matches []sourceEntry) string {
 
 func ambiguousSourceError(kind string, value string, matches []sourceEntry) error {
 	if kind == sourceKindEnvironment {
-		return fmt.Errorf("environment %s matches several environments: %s: pass project/environment or the id", value, describeSourceMatches(kind, matches))
+		hint := "pass project/environment or the id"
+		for _, match := range matches {
+			if match.Project+"/"+match.Name == value {
+				hint = "pass the id"
+			}
+		}
+		return fmt.Errorf("environment %s matches several environments: %s: %s", value, describeSourceMatches(kind, matches), hint)
 	}
 	return fmt.Errorf("project %s matches several projects: %s: pass the id", value, describeSourceMatches(kind, matches))
 }
