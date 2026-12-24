@@ -350,7 +350,9 @@ fn edit_sources(ctx: &Ctx, add: bool) -> Result<(), Failure> {
         qovery_log::println(message);
     }
     print_allowed_traffic_sources(&outcome.sources, json_output);
-    println_info_to_stderr("the change applies at the environment's next deploy or restart.");
+    println_info_to_stderr(
+        "the change applies at the environment's next successful deploy or restart.",
+    );
     if !outcome.sources.isolation.isolated {
         println_info_to_stderr(format!(
             "the list is used only while the environment is isolated: {}",
@@ -396,7 +398,7 @@ fn print_allowed_traffic_sources(sources: &AllowedTrafficSources, json_output: b
     if !sources.removed.is_empty() {
         qovery_log::println("");
         qovery_log::println(
-            "Removed since the last deploy (may still connect until the next deploy or restart)",
+            "Removed since the last deploy (may still connect until the next successful deploy or restart)",
         );
         let (headers, rows) = removed_traffic_source_rows(&sources.removed);
         print_table(&headers, &rows);

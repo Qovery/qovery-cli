@@ -741,3 +741,8 @@ func TestEnvironmentIsolationSourceA1LiteralNameInTwoProjectsAsksForProjectOrID(
 		"environment a/b matches several environments: acme/a/b (" + idProd + "), beta/a/b (" + idProdB + "): pass project/environment or the id",
 	}, errorTexts(errs))
 }
+
+func TestEnvironmentIsolationSourceWordingSaysSuccessfulDeploy(t *testing.T) {
+	assert.Equal(t, "Removed since the last deploy (may still connect until the next successful deploy or restart)", removedSourcesTitle)
+	assert.Equal(t, "the change applies at the environment's next successful deploy or restart.", sourceChangeAppliesInfo)
+}

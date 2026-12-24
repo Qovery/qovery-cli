@@ -550,7 +550,7 @@ case("isolation source list --json empty", L + ["--json"], fixtures=[sources_get
 case("isolation source list removed section", L,
      fixtures=[sources_get(sources_body(ONE_ENV, removed=[{"kind": "PROJECT", "id": UUID_PROJ_B, "name": "beta", "visible": True},
                                                           {"kind": "ENVIRONMENT", "id": UUID_HIDDEN, "name": None, "visible": False}]))],
-     expect={"exit": 0, "stdout_contains": "Removed since the last deploy (may still connect until the next deploy or restart)"})
+     expect={"exit": 0, "stdout_contains": "Removed since the last deploy (may still connect until the next successful deploy or restart)"})
 case("isolation source list --json removed", L + ["--json"],
      fixtures=[sources_get(sources_body(ONE_ENV, removed=[{"kind": "PROJECT", "id": UUID_PROJ_B, "name": "beta", "visible": True}]))])
 UNKNOWN_SOURCES = [dict(src_env(UUID_PROD, "production", "acme"), state="QUARANTINED", reason="NEW_REASON", environment_count_on_cluster=4),

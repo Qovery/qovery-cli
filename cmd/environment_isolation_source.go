@@ -22,6 +22,9 @@ const (
 	sourceEnvironmentFlagHelp = "Source environment: name, project/environment or id (repeatable)"
 	sourceProjectFlagHelp     = "Source project: name or id (repeatable)"
 
+	removedSourcesTitle     = "Removed since the last deploy (may still connect until the next successful deploy or restart)"
+	sourceChangeAppliesInfo = "the change applies at the environment's next successful deploy or restart."
+
 	sourceEditLongHelp = "The API replaces the whole list. An edit made at the same moment from the Console or another command can overwrite this one: list the sources after editing. Every change is in the audit log, with the list before and after."
 )
 
@@ -272,7 +275,7 @@ func runSourceEdit(add bool) error {
 	if err := printAllowedTrafficSources(outcome.Sources); err != nil {
 		return err
 	}
-	utils.PrintlnInfoToStderr("the change applies at the environment's next deploy or restart.")
+	utils.PrintlnInfoToStderr(sourceChangeAppliesInfo)
 	if !outcome.Sources.Isolation.Isolated {
 		utils.PrintlnInfoToStderr("the list is used only while the environment is isolated: " + environmentUpdateIsolatedCommand(organizationName, projectName, env.Name))
 	}
@@ -313,7 +316,7 @@ func printAllowedTrafficSources(sources allowedTrafficSources) error {
 	}
 	if len(sources.RemovedSinceLastDeploy) > 0 {
 		utils.Println("")
-		utils.Println("Removed since the last deploy (may still connect until the next deploy or restart)")
+		utils.Println(removedSourcesTitle)
 		headers, rows := removedTrafficSourceRows(sources.RemovedSinceLastDeploy)
 		if err := utils.PrintTable(headers, rows); err != nil {
 			return err

@@ -5800,7 +5800,7 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "Removed since the last deploy (may still connect until the next deploy or restart)"
+    "stdout_contains": "Removed since the last deploy (may still connect until the next successful deploy or restart)"
    }
   },
   {
