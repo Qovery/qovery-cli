@@ -802,3 +802,8 @@ func TestEnvironmentIsolationSourceOtherLookupFailuresAreKept(t *testing.T) {
 		assert.True(t, strings.HasPrefix(err.Error(), "403 Forbidden"), err.Error())
 	}
 }
+
+func TestEnvironmentIsolationSourceRefusesAnUnknownSubcommand(t *testing.T) {
+	require.Error(t, environmentIsolationSourceCmd.Args(environmentIsolationSourceCmd, []string{"nope"}))
+	require.NoError(t, environmentIsolationSourceCmd.Args(environmentIsolationSourceCmd, nil))
+}

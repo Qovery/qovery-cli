@@ -207,6 +207,7 @@ impl From<ApiError> for SourcesApiError {
 pub(crate) fn source() -> Command {
     Command::new("source")
         .short("Manage the allowed traffic sources of an environment")
+        .args(ArgsRule::NoArgs)
         .run(crate::run_group)
         .subcommand(list())
         .subcommand(add())

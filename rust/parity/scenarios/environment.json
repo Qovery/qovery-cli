@@ -5509,6 +5509,19 @@
    ]
   },
   {
+   "name": "isolation source unknown sub",
+   "args": [
+    "environment",
+    "isolation",
+    "source",
+    "nope"
+   ],
+   "expect": {
+    "requests": [],
+    "stdout_contains": "unknown command \"nope\" for \"qovery environment isolation source\""
+   }
+  },
+  {
    "name": "isolation source list",
    "args": [
     "environment",

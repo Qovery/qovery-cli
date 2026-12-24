@@ -538,6 +538,7 @@ case("isolation source add --help", SRC + ["add", "--help"])
 case("isolation source remove --help", SRC + ["remove", "--help"])
 case("isolation --help (source listed)", [E, "isolation", "--help"])
 case("isolation unknown sub", [E, "isolation", "nope"])
+case("isolation source unknown sub", SRC + ["nope"], expect={"requests": [], "stdout_contains": "unknown command \"nope\" for \"qovery environment isolation source\""})
 
 # list
 L = SRC + ["list", "-e", "my-env"]

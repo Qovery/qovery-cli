@@ -163,6 +163,7 @@ func (e *sourcesAPIError) Error() string {
 var environmentIsolationSourceCmd = &cobra.Command{
 	Use:   "source",
 	Short: "Manage the allowed traffic sources of an environment",
+	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		utils.Capture(cmd)
 
