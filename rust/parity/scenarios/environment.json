@@ -9664,21 +9664,7 @@
        "state": "PENDING_REDEPLOY",
        "reason": "SETTINGS_CHANGED"
       },
-      "sources": [
-       {
-        "kind": "ENVIRONMENT",
-        "id": "11111111-1111-1111-1111-111111111111",
-        "name": "production",
-        "visible": true,
-        "project_id": "p-acme",
-        "project_name": "acme",
-        "cluster_id": "cluster-1",
-        "cluster_name": "my-cluster",
-        "environment_count_on_cluster": null,
-        "state": "APPLIED",
-        "reason": null
-       }
-      ],
+      "sources": [],
       "removed_since_last_deploy": []
      }
     },

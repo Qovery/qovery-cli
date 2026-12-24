@@ -642,7 +642,7 @@ ambig_fx = {"method": "GET", "path": CAND_PATH, "status": 200, "body": AMBIG_CAN
 case("isolation source add A1 literal name and project/environment both match", A + ["--source-environment", "beta/production"],
      fixtures=[ambig_fx, GET_MIXED, PUT_OK], expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
 case("isolation source add A1 literal name resolved by its project", A + ["--source-environment", "acme/beta/production"],
-     fixtures=[ambig_fx, sources_get(sources_body(ONE_ENV)), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
+     fixtures=[ambig_fx, sources_get(sources_body([])), PUT_OK], expect={"exit": 0, "requests": CALLS_ADD_NAME})
 case("isolation source add A1 literal name in two projects", A + ["--source-environment", "a/b"],
      fixtures=[ambig_fx, GET_MIXED, PUT_OK], expect={"exit": 1, "stdout": "", "requests": ["GET /project/proj-1/environment", "GET " + CAND_PATH, "GET " + SRC_PATH]})
 case("isolation source add one bad value writes nothing", A + ["--source-environment", "staging", "--source-environment", "nope"],
