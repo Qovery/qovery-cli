@@ -117,6 +117,7 @@ func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHa
 			return streams{stdin: strings.NewReader(""), stdout: io.Discard, tty: true}, nil
 		},
 		relayInput:   func() io.Reader { return nil },
+		inputDropper: func() func(context.Context) bool { return nil },
 		closeConsole: func() { h.closed = true },
 		jitter:       func() float64 { return 0 },
 	}
@@ -139,8 +140,51 @@ func (h *shellHarness) run() {
 
 // pipedTerminal is the terminal of a piped stdin holding input, as the real session builds it.
 func (h *shellHarness) pipedTerminal(input string) {
-	term := &terminal{notice: h.session.notice, stdin: strings.NewReader(input)}
-	h.session.streams, h.session.relayInput, h.session.closeConsole = term.streams, term.relayInput, term.close
+	h.use(&terminal{notice: h.session.notice, stdin: strings.NewReader(input)})
+}
+
+// rawTerminal is a terminal already in raw mode, with the keyboard that types in it.
+func (h *shellHarness) rawTerminal() *io.PipeWriter {
+	in, keyboard := io.Pipe()
+	data := make(chan []byte)
+	go readInput(in, data)
+	h.use(&terminal{notice: h.session.notice, isTerminal: true, input: &sharedInput{data: data}})
+	return keyboard
+}
+
+// turningRawTerminal is a terminal that turns raw on the first connection, as the real one does, with its keyboard.
+func (h *shellHarness) turningRawTerminal() *io.PipeWriter {
+	in, keyboard := io.Pipe()
+	term := &terminal{notice: h.session.notice, isTerminal: true}
+	h.use(term)
+	h.session.streams = func(ctx context.Context) (streams, error) {
+		if term.input == nil {
+			data := make(chan []byte)
+			term.input = &sharedInput{data: data}
+			go readInput(in, data)
+		}
+		return term.streams(ctx)
+	}
+	return keyboard
+}
+
+func press(t *testing.T, keyboard io.Writer, keys string) {
+	t.Helper()
+	written := make(chan error, 1)
+	go func() {
+		_, err := keyboard.Write([]byte(keys))
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the shell stopped reading the keyboard: %q not read after 5 s", keys)
+	}
+}
+
+func (h *shellHarness) use(term *terminal) {
+	h.session.streams, h.session.relayInput, h.session.inputDropper, h.session.closeConsole = term.streams, term.relayInput, term.inputDropper, term.close
 }
 
 func noIssueError(int) error { return nil }
@@ -293,6 +337,149 @@ func TestDirectShellHandsUnsentInputToTheRelay(t *testing.T) {
 	rest, err := io.ReadAll(h.relayStdin)
 	require.NoError(t, err)
 	assert.Equal(t, "\necho two\n", string(rest), "the relay reads on from where the direct path stopped")
+}
+
+func TestDirectShellStopKeysEndTheBackoffWait(t *testing.T) {
+	for name, key := range map[string]string{"Ctrl+C": "\x03", "Ctrl+D": "\x04"} {
+		t.Run(name, func(t *testing.T) {
+			h := newShellHarness(t, noIssueError, func(*shellHarness, context.Context, int, streams) error {
+				return errors.New("connection reset by peer")
+			})
+			keyboard := h.rawTerminal()
+			h.session.clock.sleep = func(ctx context.Context, _ time.Duration) bool {
+				_, err := keyboard.Write([]byte(key))
+				assert.NoError(t, err)
+				select {
+				case <-ctx.Done():
+				case <-time.After(time.Second):
+					assert.Fail(t, "the wait goes on 1 s after the key")
+				}
+				return false
+			}
+
+			h.run()
+
+			assert.Equal(t, 1, h.issues)
+			assert.Zero(t, h.relays)
+			assert.Zero(t, h.exitCode)
+			assert.Contains(t, h.out.String(), "Shell exited, not reconnecting.\n")
+		})
+	}
+}
+
+func TestDirectShellDropsKeysTypedDuringTheBackoffWait(t *testing.T) {
+	received := make([]byte, len("live"))
+	var keyboard *io.PipeWriter
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, n int, st streams) error {
+		if n == 1 {
+			return errors.New("connection reset by peer")
+		}
+		st.upgraded()
+		go func() { _, _ = keyboard.Write([]byte("live")) }()
+		_, err := io.ReadFull(st.stdin, received)
+		return err
+	})
+	keyboard = h.rawTerminal()
+	h.session.clock.sleep = func(context.Context, time.Duration) bool {
+		press(t, keyboard, "typed while down")
+		// An empty write returns once the previous keys were taken.
+		press(t, keyboard, "")
+		return true
+	}
+
+	h.run()
+
+	assert.Equal(t, 2, h.issues)
+	assert.Equal(t, "live", string(received))
+	assert.Zero(t, h.relays)
+}
+
+func TestDirectShellStopKeysEndTheDial(t *testing.T) {
+	terminals := map[string]func(*shellHarness) *io.PipeWriter{
+		"raw before the connection":    (*shellHarness).rawTerminal,
+		"turning raw on the first one": (*shellHarness).turningRawTerminal,
+	}
+	for name, key := range map[string]string{"Ctrl+C": "\x03", "Ctrl+D": "\x04"} {
+		for terminalName, newTerminal := range terminals {
+			t.Run(name+", terminal "+terminalName, func(t *testing.T) {
+				var keyboard *io.PipeWriter
+				h := newShellHarness(t, noIssueError, func(_ *shellHarness, ctx context.Context, _ int, _ streams) error {
+					go func() { _, _ = keyboard.Write([]byte(key)) }()
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(time.Second):
+						return errors.New("the dial goes on 1 s after the key")
+					}
+				})
+				keyboard = newTerminal(h)
+
+				h.run()
+
+				assert.Equal(t, 1, h.issues)
+				assert.Empty(t, h.clock.sleeps, "no backoff wait")
+				assert.Zero(t, h.relays)
+				assert.Zero(t, h.exitCode)
+				assert.Equal(t, "Shell exited, not reconnecting.\n", h.out.String())
+			})
+		}
+	}
+}
+
+func TestDirectShellDropsKeysTypedDuringTheDial(t *testing.T) {
+	received := make([]byte, len("live"))
+	var keyboard *io.PipeWriter
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		press(t, keyboard, "typed while dialing")
+		press(t, keyboard, "")
+		st.upgraded()
+		go func() { _, _ = keyboard.Write([]byte("live")) }()
+		_, err := io.ReadFull(st.stdin, received)
+		return err
+	})
+	keyboard = h.rawTerminal()
+
+	h.run()
+
+	assert.Equal(t, "live", string(received))
+	assert.Equal(t, 1, h.issues)
+	assert.Empty(t, h.out.String())
+}
+
+func TestDirectShellSendsStopKeysToALiveSession(t *testing.T) {
+	received := make([]byte, 2)
+	var keyboard *io.PipeWriter
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, _ int, st streams) error {
+		st.upgraded()
+		go func() { _, _ = keyboard.Write([]byte("\x03\x04")) }()
+		_, err := io.ReadFull(st.stdin, received)
+		return err
+	})
+	keyboard = h.rawTerminal()
+
+	h.run()
+
+	assert.Equal(t, "\x03\x04", string(received))
+	assert.Equal(t, 1, h.issues)
+	assert.Empty(t, h.out.String())
+}
+
+func TestDirectShellKeepsPipedInputAcrossTheBackoffWait(t *testing.T) {
+	received := ""
+	h := newShellHarness(t, noIssueError, func(_ *shellHarness, _ context.Context, n int, st streams) error {
+		if n == 1 {
+			return errors.New("connection reset by peer")
+		}
+		all, err := io.ReadAll(st.stdin)
+		received = string(all)
+		return err
+	})
+	h.pipedTerminal("echo \x03\n")
+
+	h.run()
+
+	assert.Equal(t, "echo \x03\n", received)
+	assert.Zero(t, h.relays)
 }
 
 func TestDirectShellLeavesStdinToTheRelayWhenItNeverRead(t *testing.T) {

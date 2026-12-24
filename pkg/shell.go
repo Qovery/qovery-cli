@@ -1,6 +1,7 @@
 package pkg
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -62,20 +63,9 @@ func ExecShell(req TerminalSize, path string) {
 
 // ExecShellFrom is ExecShell reading the user's input from input instead of the terminal, when it is not nil.
 func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	var wg sync.WaitGroup
-	var userCancelled atomic.Bool
-	var normalExit atomic.Bool
-
 	signalChan := make(chan os.Signal, 1)
-	signal.Notify(signalChan, syscall.SIGTERM)
-	go func() {
-		<-signalChan
-		userCancelled.Store(true)
-		cancel()
-	}()
+	signal.Notify(signalChan, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signalChan)
 
 	// Allocate a PTY only when stdin is a real terminal. When piped (e.g.
 	// `qovery shell --command ... < input` or invoked from automation),
@@ -112,36 +102,92 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 		stdinReader = input
 	}
 
+	relay := shellRelay{
+		dial: func(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+			return createWebsocketConn(ctx, req, path)
+		},
+		reconnectDelay: ReconnectDelay,
+		interactive:    interactive,
+		in:             stdinReader,
+		out:            stdoutWriter,
+		signals:        signalChan,
+	}
+	relay.run()
+}
+
+type shellDialer func(ctx context.Context) (*websocket.Conn, *http.Response, error)
+
+type shellRelay struct {
+	dial           shellDialer
+	reconnectDelay time.Duration
+	interactive    bool
+	in             io.Reader
+	out            io.Writer
+	signals        <-chan os.Signal
+}
+
+// openSession is a connection from its successful dial until it ends. In a terminal, input is its own: keys read for
+// a session that ended can't reach the next one.
+type openSession struct {
+	input chan []byte
+	ended chan struct{}
+}
+
+// run connects and reconnects until the shell exits or the user stops it. Its stdin reader may stay blocked in Read
+// after it returns: nothing can interrupt it but the process exit.
+func (r *shellRelay) run() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var userCancelled atomic.Bool
+	var normalExit atomic.Bool
+	var open atomic.Pointer[openSession]
+
+	stop := func() {
+		userCancelled.Store(true)
+		cancel()
+	}
+	go func() {
+		select {
+		case <-r.signals:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+
 	stdIn := make(chan []byte)
-	wg.Add(1)
-	go readUserConsole(ctx, cancel, stdinReader, interactive, stdIn, &normalExit, &wg)
+	go readUserConsole(ctx, cancel, stop, r.in, r.interactive, stdIn, &open, &normalExit)
 
 	for {
 		if ctx.Err() != nil || userCancelled.Load() || normalExit.Load() {
 			log.Info("Shell exited, not reconnecting.")
-			break
+			return
 		}
 
 		log.Info("Attempting to (re)connect")
 		var requestId string
 
-		wsConn, resp, err := createWebsocketConn(req, path)
+		wsConn, resp, err := r.dialUntilDone(ctx)
 		if resp != nil {
 			requestId = resp.Header.Get("X-Qovery-Request-Id")
 			log.Info("Connected to shell with requestId: ", requestId)
 		}
 		if err != nil {
-			log.Errorf("WebSocket connection failed: %v %s", err, requestId)
 			if ctx.Err() != nil || userCancelled.Load() || normalExit.Load() {
 				log.Info("User cancelled or shell exited during connection attempt.")
-				break
+				continue
 			}
-			time.Sleep(ReconnectDelay)
+			log.Errorf("WebSocket connection failed: %v %s", err, requestId)
+			r.waitToRetry(ctx)
 			continue
 		}
+		session := &openSession{input: stdIn, ended: make(chan struct{})}
+		if r.interactive {
+			session.input = make(chan []byte)
+		}
+		open.Store(session)
 		done := make(chan struct{})
-		wg.Add(1)
-		go readWebsocketConnection(ctx, cancel, wsConn, requestId, stdoutWriter, done, &normalExit, &wg)
+		go readWebsocketConnection(ctx, cancel, wsConn, requestId, r.out, done, &normalExit)
 
 		pingTicker := time.NewTicker(PingInterval)
 
@@ -149,21 +195,17 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 		for {
 			select {
 			case <-ctx.Done():
-				_ = wsConn.Close()
 				break wsLoop
 			case <-done:
-				_ = wsConn.Close()
 				break wsLoop
-			case msg := <-stdIn:
+			case msg := <-session.input:
 				if err := wsConn.WriteMessage(websocket.BinaryMessage, msg); err != nil {
 					log.Error("Write error:", err)
-					_ = wsConn.Close()
 					break wsLoop
 				}
 			case <-pingTicker.C:
 				if err := wsConn.WriteMessage(websocket.PingMessage, nil); err != nil {
 					log.Error("Ping error:", err)
-					_ = wsConn.Close()
 					break wsLoop
 				}
 			}
@@ -174,6 +216,10 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 		}
 
 		pingTicker.Stop()
+		open.Store(nil)
+		close(session.ended)
+		_ = wsConn.Close()
+		<-done
 
 		// Cancel the context to notify readUserConsole
 		if normalExit.Load() || userCancelled.Load() {
@@ -182,14 +228,42 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 
 		// Do NOT close stdIn — readUserConsole owns it and it is used across reconnects.
 		if ctx.Err() == nil && !normalExit.Load() && !userCancelled.Load() {
-			time.Sleep(ReconnectDelay)
+			r.waitToRetry(ctx)
 		}
 	}
-
-	wg.Wait()
 }
 
-func createWebsocketConn(req interface{}, path string) (*websocket.Conn, *http.Response, error) {
+// dialUntilDone returns once ctx ends even if the dial goes on: the access token lookup can't be cancelled.
+func (r *shellRelay) dialUntilDone(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+	type result struct {
+		conn *websocket.Conn
+		resp *http.Response
+		err  error
+	}
+	dialed := make(chan result, 1)
+	go func() {
+		conn, resp, err := r.dial(ctx)
+		dialed <- result{conn, resp, err}
+	}()
+	select {
+	case d := <-dialed:
+		return d.conn, d.resp, d.err
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+}
+
+func (r *shellRelay) waitToRetry(ctx context.Context) {
+	log.Infof("Retrying in %g seconds, press Ctrl+C to stop.", r.reconnectDelay.Seconds())
+	timer := time.NewTimer(r.reconnectDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+func createWebsocketConn(ctx context.Context, req interface{}, path string) (*websocket.Conn, *http.Response, error) {
 	command, err := query.Values(req)
 	if err != nil {
 		return nil, nil, err
@@ -208,13 +282,11 @@ func createWebsocketConn(req interface{}, path string) (*websocket.Conn, *http.R
 	}
 
 	headers := http.Header{"Authorization": {utils.GetAuthorizationHeaderValue(tokenType, token)}}
-	conn, resp, err := websocket.DefaultDialer.Dial(wsURL.String(), headers)
+	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, wsURL.String(), headers)
 	return conn, resp, err
 }
 
-func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsConn *websocket.Conn, requestId string, out io.Writer, done chan struct{}, normalExit *atomic.Bool, wg *sync.WaitGroup) {
-	defer wg.Done()
-
+func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsConn *websocket.Conn, requestId string, out io.Writer, done chan struct{}, normalExit *atomic.Bool) {
 	var once sync.Once
 	safeClose := func() {
 		once.Do(func() {
@@ -284,12 +356,18 @@ func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsC
 	}
 }
 
-func readUserConsole(ctx context.Context, cancel context.CancelFunc, in io.Reader, interactive bool, stdIn chan []byte, normalExit *atomic.Bool, wg *sync.WaitGroup) {
-	defer wg.Done()
+// HasStopKey tells whether keys read from a raw terminal hold a Ctrl+C or a Ctrl+D.
+func HasStopKey(keys []byte) bool {
+	return bytes.ContainsAny(keys, "\x03\x04")
+}
 
+func readUserConsole(ctx context.Context, cancel context.CancelFunc, stop func(), in io.Reader, interactive bool, stdIn chan []byte, open *atomic.Pointer[openSession], normalExit *atomic.Bool) {
 	buffer := make([]byte, StdinBufferSize)
 	// Persistent buffer to handle fragmented bracketed paste sequences
 	var pendingBytes []byte
+	var session *openSession
+	// Piped stdin keeps these: what was read waits for whichever session opens next.
+	input, ended := stdIn, chan struct{}(nil)
 
 	for {
 		if ctx.Err() != nil || normalExit.Load() {
@@ -324,12 +402,20 @@ func readUserConsole(ctx context.Context, cancel context.CancelFunc, in io.Reade
 			return
 		}
 
-		// Do not handle Ctrl^C in order to be able to kill commands inside the container
-		// if count > 0 && buffer[0] == 3 { // Ctrl+C
-		// 	log.Info("Detected Ctrl+C from user input, exiting gracefully...")
-		//	cancel()
-		//	return
-		// }
+		// In an open session Ctrl+C goes to the remote process, to kill commands inside the container
+		if interactive {
+			current := open.Load()
+			if current == nil {
+				if HasStopKey(buffer[:count]) {
+					stop()
+					return
+				}
+				continue
+			}
+			if current != session {
+				session, input, ended, pendingBytes = current, current.input, current.ended, nil
+			}
+		}
 
 		// Combine pending bytes from previous read with new data
 		data := append(pendingBytes, buffer[0:count]...)
@@ -343,7 +429,8 @@ func readUserConsole(ctx context.Context, cancel context.CancelFunc, in io.Reade
 			select {
 			case <-ctx.Done():
 				return
-			case stdIn <- toSend:
+			case <-ended:
+			case input <- toSend:
 			}
 		}
 	}
