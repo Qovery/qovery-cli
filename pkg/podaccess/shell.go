@@ -70,7 +70,7 @@ type shellSession struct {
 	command      []string
 	streams      func(ctx context.Context) (streams, error)
 	relayInput   func() io.Reader
-	dropInput    func(ctx context.Context) bool
+	inputDropper func() func(ctx context.Context) bool
 	closeConsole func()
 	exec         func(ctx context.Context, cred *credential, command []string, st streams) error
 	jitter       func() float64
@@ -106,7 +106,7 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 		command:      req.Command,
 		streams:      console.streams,
 		relayInput:   console.relayInput,
-		dropInput:    console.dropInput,
+		inputDropper: console.inputDropper,
 		closeConsole: console.close,
 		exec:         execInPod,
 		jitter:       rand.Float64,
@@ -183,7 +183,7 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 func (s *shellSession) waitToReconnect(ctx context.Context, wait time.Duration) bool {
 	ctx, endWait := context.WithCancel(ctx)
 	defer endWait()
-	keys := &keyWatch{drop: s.dropInput, cancel: endWait}
+	keys := &keyWatch{dropper: s.inputDropper, cancel: endWait}
 	keys.start(ctx)
 	waited := s.clock.sleep(ctx, wait)
 	keys.stop()
@@ -194,7 +194,7 @@ func (s *shellSession) waitToReconnect(ctx context.Context, wait time.Duration) 
 func (s *shellSession) connectOnce(ctx context.Context) attempt {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	keys := &keyWatch{drop: s.dropInput, cancel: cancel}
+	keys := &keyWatch{dropper: s.inputDropper, cancel: cancel}
 	keys.start(ctx)
 	a := s.connect(ctx, keys)
 	keys.stop()
@@ -233,7 +233,7 @@ func (s *shellSession) connect(ctx context.Context, keys *keyWatch) attempt {
 
 // keyWatch drops what the user types while no connection is open, and cancels on a stop key.
 type keyWatch struct {
-	drop    func(ctx context.Context) bool
+	dropper func() func(ctx context.Context) bool
 	cancel  context.CancelFunc
 	stopped atomic.Bool
 	mu      sync.Mutex
@@ -241,23 +241,23 @@ type keyWatch struct {
 	done    chan struct{}
 }
 
-// start does nothing while a watch runs. A watch that ended at once, the terminal not raw yet, starts again.
+// start does nothing once a watch started, or while the keys can't be watched yet.
 func (w *keyWatch) start(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.done != nil {
-		select {
-		case <-w.done:
-		default:
-			return
-		}
+		return
+	}
+	drop := w.dropper()
+	if drop == nil {
+		return
 	}
 	ctx, end := context.WithCancel(ctx)
 	done := make(chan struct{})
 	w.end, w.done = end, done
 	go func() {
 		defer close(done)
-		if w.drop(ctx) {
+		if drop(ctx) {
 			w.stopped.Store(true)
 			w.cancel()
 		}
@@ -355,13 +355,13 @@ func (t *terminal) relayInput() io.Reader {
 	return inputReader{ctx: context.Background(), input: t.input}
 }
 
-// dropInput drops what the user types until ctx ends, or returns true at once on a stop key. It does nothing when stdin
-// is piped, or a terminal not in raw mode yet: Ctrl+C is then a signal.
-func (t *terminal) dropInput(ctx context.Context) bool {
+// inputDropper returns what drops the user's keys, or nil when stdin is piped or a terminal not in raw mode yet:
+// Ctrl+C is then a signal. Its caller's goroutine must be the one that runs streams.
+func (t *terminal) inputDropper() func(ctx context.Context) bool {
 	if !t.isTerminal || t.input == nil {
-		return false
+		return nil
 	}
-	return t.input.drop(ctx)
+	return t.input.drop
 }
 
 func (t *terminal) close() {

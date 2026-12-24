@@ -117,7 +117,7 @@ func newShellHarness(t *testing.T, issue func(n int) error, exec func(h *shellHa
 			return streams{stdin: strings.NewReader(""), stdout: io.Discard, tty: true}, nil
 		},
 		relayInput:   func() io.Reader { return nil },
-		dropInput:    func(context.Context) bool { return false },
+		inputDropper: func() func(context.Context) bool { return nil },
 		closeConsole: func() { h.closed = true },
 		jitter:       func() float64 { return 0 },
 	}
@@ -152,6 +152,22 @@ func (h *shellHarness) rawTerminal() *io.PipeWriter {
 	return keyboard
 }
 
+// turningRawTerminal is a terminal that turns raw on the first connection, as the real one does, with its keyboard.
+func (h *shellHarness) turningRawTerminal() *io.PipeWriter {
+	in, keyboard := io.Pipe()
+	term := &terminal{notice: h.session.notice, isTerminal: true}
+	h.use(term)
+	h.session.streams = func(ctx context.Context) (streams, error) {
+		if term.input == nil {
+			data := make(chan []byte)
+			term.input = &sharedInput{data: data}
+			go readInput(in, data)
+		}
+		return term.streams(ctx)
+	}
+	return keyboard
+}
+
 func press(t *testing.T, keyboard io.Writer, keys string) {
 	t.Helper()
 	written := make(chan error, 1)
@@ -168,7 +184,7 @@ func press(t *testing.T, keyboard io.Writer, keys string) {
 }
 
 func (h *shellHarness) use(term *terminal) {
-	h.session.streams, h.session.relayInput, h.session.dropInput, h.session.closeConsole = term.streams, term.relayInput, term.dropInput, term.close
+	h.session.streams, h.session.relayInput, h.session.inputDropper, h.session.closeConsole = term.streams, term.relayInput, term.inputDropper, term.close
 }
 
 func noIssueError(int) error { return nil }
@@ -379,28 +395,34 @@ func TestDirectShellDropsKeysTypedDuringTheBackoffWait(t *testing.T) {
 }
 
 func TestDirectShellStopKeysEndTheDial(t *testing.T) {
+	terminals := map[string]func(*shellHarness) *io.PipeWriter{
+		"raw before the connection":    (*shellHarness).rawTerminal,
+		"turning raw on the first one": (*shellHarness).turningRawTerminal,
+	}
 	for name, key := range map[string]string{"Ctrl+C": "\x03", "Ctrl+D": "\x04"} {
-		t.Run(name, func(t *testing.T) {
-			var keyboard *io.PipeWriter
-			h := newShellHarness(t, noIssueError, func(_ *shellHarness, ctx context.Context, _ int, _ streams) error {
-				go func() { _, _ = keyboard.Write([]byte(key)) }()
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(time.Second):
-					return errors.New("the dial goes on 1 s after the key")
-				}
+		for terminalName, newTerminal := range terminals {
+			t.Run(name+", terminal "+terminalName, func(t *testing.T) {
+				var keyboard *io.PipeWriter
+				h := newShellHarness(t, noIssueError, func(_ *shellHarness, ctx context.Context, _ int, _ streams) error {
+					go func() { _, _ = keyboard.Write([]byte(key)) }()
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(time.Second):
+						return errors.New("the dial goes on 1 s after the key")
+					}
+				})
+				keyboard = newTerminal(h)
+
+				h.run()
+
+				assert.Equal(t, 1, h.issues)
+				assert.Empty(t, h.clock.sleeps, "no backoff wait")
+				assert.Zero(t, h.relays)
+				assert.Zero(t, h.exitCode)
+				assert.Equal(t, "Shell exited, not reconnecting.\n", h.out.String())
 			})
-			keyboard = h.rawTerminal()
-
-			h.run()
-
-			assert.Equal(t, 1, h.issues)
-			assert.Empty(t, h.clock.sleeps, "no backoff wait")
-			assert.Zero(t, h.relays)
-			assert.Zero(t, h.exitCode)
-			assert.Equal(t, "Shell exited, not reconnecting.\n", h.out.String())
-		})
+		}
 	}
 }
 
