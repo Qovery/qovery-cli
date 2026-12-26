@@ -49,7 +49,7 @@ fn run(ctx: &Ctx) {
     };
     let Some(namespace) = namespaces.first() else {
         qovery_log::logrus::error(format!(
-            "No tfstate secret found for terraform {}. The service must be deployed at least succesfully once",
+            "No tfstate secret found for terraform {}. The service must be deployed successfully at least once",
             terraform.id
         ));
         exit(1);
