@@ -43,7 +43,7 @@ var terraformSetupBackendCmd = &cobra.Command{
 		})
 		checkError(err)
 		if len(secrets.Items) == 0 {
-			log.Errorf("No tfstate secret found for terraform %s. The service must be deployed at least succesfully once", terraform.Id)
+			log.Errorf("No tfstate secret found for terraform %s. The service must be deployed successfully at least once", terraform.Id)
 			os.Exit(1)
 		}
 
