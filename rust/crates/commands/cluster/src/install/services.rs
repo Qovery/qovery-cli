@@ -401,8 +401,9 @@ impl ClusterContainerRegistryService for ClusterContainerRegistryServiceImpl<'_>
                 .and_then(|i| i.as_str())
                 == Some(cluster_id)
         }) else {
-            // Go indexes the results with -1 (panic)
-            return Err("runtime error: index out of range [-1]".to_string());
+            return Err(format!(
+                "cannot configure container registry: no container registry found for cluster {cluster_id}"
+            ));
         };
         let info = match choice.as_str() {
             "Github" => self.ask_github_registry_info()?,
