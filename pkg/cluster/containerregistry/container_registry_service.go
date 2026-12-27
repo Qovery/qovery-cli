@@ -48,6 +48,9 @@ func (service *ClusterContainerRegistryServiceImpl) AskToEditClusterContainerReg
 
 	// Only 1 container registry exists for a Self Managed cluster, so select it according to the Cluster Id
 	indexSelfManagedClusterRegistry := slices.IndexFunc(resp.GetResults(), func(c qovery.ContainerRegistryResponse) bool { return c.Cluster != nil && c.Cluster.Id == clusterId })
+	if indexSelfManagedClusterRegistry < 0 {
+		return fmt.Errorf("cannot configure container registry: no container registry found for cluster %s", clusterId)
+	}
 	selfManagedClusterRegistry := resp.Results[indexSelfManagedClusterRegistry]
 
 	var registryInfo *AskRegistryInfo
@@ -78,6 +81,9 @@ func (service *ClusterContainerRegistryServiceImpl) AskToEditClusterContainerReg
 	}).Execute()
 
 	if err != nil {
+		if res == nil {
+			return err
+		}
 		body, _ := io.ReadAll(res.Body)
 		return fmt.Errorf("%s: %v", color.RedString("Error"), string(body))
 	}
