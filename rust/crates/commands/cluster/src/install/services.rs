@@ -1138,6 +1138,33 @@ mod tests {
     }
 
     #[test]
+    fn ask_to_edit_container_registry_without_registry_for_cluster() {
+        let server = MockServer::start(vec![Route::get(
+            "/organization/org/containerRegistry",
+            json!({"results": [{"id": "other", "name": "o", "kind": "ECR", "cluster": {"id": "c-2"}}]}),
+        )]);
+        let client = server.client();
+        let prompt = PromptUiFactoryMock::new(
+            &[
+                "Url of your registry",
+                "Username to use to login to your registry",
+                "Password to use to login to your registry",
+            ],
+            &[(REGISTRY_SELECT, "A Generic One")],
+        );
+        let service = ClusterContainerRegistryServiceImpl {
+            client: &client,
+            prompt: &prompt,
+        };
+        let expected = "cannot configure container registry: \
+            no container registry found for cluster c-1";
+        assert_eq!(
+            service.ask_to_edit_cluster_container_registry("org", "c-1"),
+            Err(expected.to_string())
+        );
+    }
+
+    #[test]
     fn ask_to_edit_github_container_registry() {
         let server = MockServer::start(registry_routes(200));
         let client = server.client();
