@@ -5,10 +5,12 @@
 
 use futures_util::{SinkExt, StreamExt};
 use is_terminal::IsTerminal;
+use std::future::Future;
 use std::io::{Read, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::{
     self, Message, client::IntoClientRequest, protocol::frame::coding::CloseCode,
 };
@@ -243,6 +245,63 @@ impl Drop for RawMode {
     }
 }
 
+/// Shared session state: Go's `ctx`/`cancel`, `userCancelled` and `normalExit`.
+struct State {
+    cancel: watch::Sender<bool>,
+    user_cancelled: AtomicBool,
+    normal_exit: AtomicBool,
+    /// Where the keys typed in the terminal go; `None` while disconnected.
+    open_session: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+}
+
+impl State {
+    fn new() -> Self {
+        State {
+            cancel: watch::channel(false).0,
+            user_cancelled: AtomicBool::new(false),
+            normal_exit: AtomicBool::new(false),
+            open_session: Mutex::new(None),
+        }
+    }
+    fn cancel(&self) {
+        self.cancel.send_replace(true);
+    }
+    fn stop(&self) {
+        self.user_cancelled.store(true, Ordering::SeqCst);
+        self.cancel();
+    }
+    fn open_session(&self) -> Option<mpsc::Sender<Vec<u8>>> {
+        self.open_session.lock().unwrap().clone()
+    }
+    fn set_open_session(&self, session: Option<mpsc::Sender<Vec<u8>>>) {
+        *self.open_session.lock().unwrap() = session;
+    }
+    /// `None` as soon as the shell is cancelled, whatever `future` waits for.
+    async fn unless_cancelled<T>(&self, future: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            _ = self.cancelled() => None,
+            output = future => Some(output),
+        }
+    }
+    fn is_cancelled(&self) -> bool {
+        *self.cancel.borrow()
+    }
+    async fn cancelled(&self) {
+        let mut rx = self.cancel.subscribe();
+        let _ = rx.wait_for(|c| *c).await;
+    }
+    fn user_cancelled(&self) -> bool {
+        self.user_cancelled.load(Ordering::SeqCst)
+    }
+    fn normal_exit(&self) -> bool {
+        self.normal_exit.load(Ordering::SeqCst)
+    }
+    fn done(&self) -> bool {
+        self.is_cancelled() || self.user_cancelled() || self.normal_exit()
+    }
+}
+
 /// Port of `pkg.ExecShell(req, path)`: `query` builds the encoded query string from the tty size.
 pub fn exec_shell(query: &dyn Fn(u16, u16) -> String, path: &str) {
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -254,30 +313,38 @@ pub fn exec_shell(query: &dyn Fn(u16, u16) -> String, path: &str) {
 }
 
 async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let user_cancelled = Arc::new(AtomicBool::new(false));
-    let normal_exit = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(State::new());
 
+    #[cfg(unix)]
     {
-        let user_cancelled = user_cancelled.clone();
-        let cancelled = cancelled.clone();
-        tokio::spawn(async move {
-            #[cfg(unix)]
-            if let Ok(mut sig) =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            {
-                sig.recv().await;
-                user_cancelled.store(true, Ordering::SeqCst);
-                cancelled.store(true, Ordering::SeqCst);
+        use tokio::signal::unix::{SignalKind, signal};
+        for kind in [SignalKind::interrupt(), SignalKind::terminate()] {
+            if let Ok(mut signal) = signal(kind) {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    signal.recv().await;
+                    st.stop();
+                });
             }
-            // Go delivers CTRL_CLOSE_EVENT as SIGTERM on Windows
-            #[cfg(windows)]
-            if let Ok(mut sig) = tokio::signal::windows::ctrl_close() {
-                sig.recv().await;
-                user_cancelled.store(true, Ordering::SeqCst);
-                cancelled.store(true, Ordering::SeqCst);
-            }
-        });
+        }
+    }
+    // Go delivers CTRL_CLOSE_EVENT as SIGTERM on Windows, the two others as os.Interrupt
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
+        if let (Ok(mut ctrl_c), Ok(mut ctrl_break), Ok(mut ctrl_close)) =
+            (ctrl_c(), ctrl_break(), ctrl_close())
+        {
+            let st = state.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = ctrl_c.recv() => {}
+                    _ = ctrl_break.recv() => {}
+                    _ = ctrl_close.recv() => {}
+                }
+                st.stop();
+            });
+        }
     }
 
     let interactive = std::io::stdin().is_terminal();
@@ -298,77 +365,42 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
         None
     };
 
-    // readUserConsole
-    let (stdin_tx, mut stdin_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+    let (stdin_tx, mut stdin_rx) = mpsc::channel::<Vec<u8>>(1);
     {
-        let cancelled = cancelled.clone();
-        let normal_exit = normal_exit.clone();
+        let st = state.clone();
         std::thread::spawn(move || {
-            let mut stdin = std::io::stdin();
-            let mut buffer = vec![0u8; STDIN_BUFFER_SIZE];
-            let mut pending: Vec<u8> = Vec::new();
-            loop {
-                if cancelled.load(Ordering::SeqCst) || normal_exit.load(Ordering::SeqCst) {
-                    return;
-                }
-                match stdin.read(&mut buffer) {
-                    Ok(0) if !interactive => {
-                        if !pending.is_empty() && stdin_tx.blocking_send(pending.clone()).is_err() {
-                            return;
-                        }
-                        let _ = stdin_tx.blocking_send(vec![0x04]);
-                        return;
-                    }
-                    Ok(0) => {
-                        qovery_log::logrus::error("error while reading on console:EOF");
-                        cancelled.store(true, Ordering::SeqCst);
-                        return;
-                    }
-                    Ok(n) => {
-                        let mut data = std::mem::take(&mut pending);
-                        data.extend_from_slice(&buffer[..n]);
-                        let (to_send, rest) = handle_bracketed_paste_fragmentation(&data);
-                        pending = rest;
-                        if !to_send.is_empty() && stdin_tx.blocking_send(to_send).is_err() {
-                            return;
-                        }
-                    }
-                    Err(e) => {
-                        qovery_log::logrus::error(format!("error while reading on console:{e}"));
-                        cancelled.store(true, Ordering::SeqCst);
-                        return;
-                    }
-                }
-            }
+            read_user_console(st, interactive, |buf| std::io::stdin().read(buf), stdin_tx)
         });
     }
 
-    let is_done = |c: &AtomicBool, u: &AtomicBool, n: &AtomicBool| {
-        c.load(Ordering::SeqCst) || u.load(Ordering::SeqCst) || n.load(Ordering::SeqCst)
-    };
-
     loop {
-        if is_done(&cancelled, &user_cancelled, &normal_exit) {
+        if state.done() {
             qovery_log::logrus::info("Shell exited, not reconnecting.");
             break;
         }
         qovery_log::logrus::info("Attempting to (re)connect");
 
-        let token = qovery_core::auth::get_access_token(false);
-        let dial_result = match token {
-            Err(e) => Err(DialError {
-                message: e,
-                request_id: None,
-            }),
-            Ok((tt, tok)) => {
-                let url = ws_url(path, &query(width, height));
-                dial(
-                    &url,
-                    &qovery_core::auth::authorization_header_value(tt, &tok),
-                )
+        let dial_unless_cancelled = state.unless_cancelled(async {
+            // On its own thread: a blocking token lookup would hold back the cancellation
+            let authorization = tokio::task::spawn_blocking(qovery_core::auth::authorization)
                 .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+            match authorization {
+                Err(e) => Err(DialError {
+                    message: e,
+                    request_id: None,
+                }),
+                Ok(authorization) => {
+                    dial(&ws_url(path, &query(width, height)), &authorization).await
+                }
             }
-        };
+        });
+        let dial_result = dial_unless_cancelled.await.unwrap_or_else(|| {
+            Err(DialError {
+                message: "context canceled".to_string(),
+                request_id: None,
+            })
+        });
         let (ws, request_id) = match dial_result {
             Ok((ws, rid)) => {
                 let rid = rid.unwrap_or_default();
@@ -380,26 +412,30 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
                 if e.request_id.is_some() {
                     qovery_log::logrus::info(format!("Connected to shell with requestId: {rid}"));
                 }
+                if state.done() {
+                    qovery_log::logrus::info(
+                        "User cancelled or shell exited during connection attempt.",
+                    );
+                    continue;
+                }
                 qovery_log::logrus::error(format!(
                     "WebSocket connection failed: {} {}",
                     e.message, rid
                 ));
-                if is_done(&cancelled, &user_cancelled, &normal_exit) {
-                    qovery_log::logrus::info(
-                        "User cancelled or shell exited during connection attempt.",
-                    );
-                    break;
-                }
-                tokio::time::sleep(RECONNECT_DELAY).await;
+                wait_to_retry(&state, RECONNECT_DELAY).await;
                 continue;
             }
         };
+        if interactive {
+            let (tx, rx) = mpsc::channel(1);
+            stdin_rx = rx;
+            state.set_open_session(Some(tx));
+        }
 
         let (mut sink, mut stream) = ws.split();
         let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
         let reader = {
-            let normal_exit = normal_exit.clone();
-            let cancelled = cancelled.clone();
+            let state = state.clone();
             let request_id = request_id.clone();
             tokio::spawn(async move {
                 let _done = done_tx;
@@ -449,13 +485,13 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
                     match close.code {
                         1000 => {
                             qovery_log::logrus::info("** shell terminated bye **");
-                            normal_exit.store(true, Ordering::SeqCst);
+                            state.normal_exit.store(true, Ordering::SeqCst);
                         }
                         1007 | 1008 => {
                             qovery_log::logrus::error(format!(
                                 "Shell connection {request_id} rejected: check your permissions or run 'qovery auth'"
                             ));
-                            cancelled.store(true, Ordering::SeqCst);
+                            state.cancel();
                         }
                         _ if is_agent_response_timeout(&close) => {
                             qovery_log::logrus::warn(format!(
@@ -478,17 +514,13 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
         let mut ping = tokio::time::interval(PING_INTERVAL);
         ping.tick().await;
         loop {
-            if is_done(&cancelled, &user_cancelled, &normal_exit) {
+            if state.done() {
                 break;
             }
             tokio::select! {
+                _ = state.cancelled() => break,
                 _ = &mut done_rx => break,
-                msg = stdin_rx.recv() => {
-                    let Some(msg) = msg else {
-                        // stdin reader finished: keep draining the remote output
-                        let _ = (&mut done_rx).await;
-                        break;
-                    };
+                Some(msg) = stdin_rx.recv() => {
                     if let Err(e) = sink.send(Message::Binary(msg)).await {
                         qovery_log::logrus::error(format!("Write error:{e}"));
                         break;
@@ -500,25 +532,266 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16) -> String, path: &str) {
                         break;
                     }
                 }
-                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
+        }
+        if interactive {
+            state.set_open_session(None);
+            // Fails a blocked send, so that the stdin reader sees the next Ctrl+C
+            stdin_rx.close();
         }
         let _ = sink.close().await;
         reader.abort();
 
-        if normal_exit.load(Ordering::SeqCst) || user_cancelled.load(Ordering::SeqCst) {
-            cancelled.store(true, Ordering::SeqCst);
+        if state.normal_exit() || state.user_cancelled() {
+            state.cancel();
         }
-        if !is_done(&cancelled, &user_cancelled, &normal_exit) {
-            tokio::time::sleep(RECONNECT_DELAY).await;
+        if !state.done() {
+            wait_to_retry(&state, RECONNECT_DELAY).await;
         }
     }
     let _ = std::io::stdout().flush();
 }
 
+fn retry_hint(delay: Duration) -> String {
+    format!(
+        "Retrying in {} seconds, press Ctrl+C to stop.",
+        delay.as_secs()
+    )
+}
+
+/// `waitToRetry`.
+async fn wait_to_retry(state: &State, delay: Duration) {
+    qovery_log::logrus::info(retry_hint(delay));
+    state.unless_cancelled(tokio::time::sleep(delay)).await;
+}
+
+/// `HasStopKey`: whether keys read from a raw terminal hold a Ctrl+C or a Ctrl+D.
+fn has_stop_key(keys: &[u8]) -> bool {
+    keys.iter().any(|key| matches!(key, 0x03 | 0x04))
+}
+
+/// `readUserConsole`: runs on its own thread (blocking reads). `stdin` gets the piped input; the keys typed in a
+/// terminal go to the open session.
+fn read_user_console(
+    state: Arc<State>,
+    interactive: bool,
+    mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>,
+    mut stdin: mpsc::Sender<Vec<u8>>,
+) {
+    let mut buffer = vec![0u8; STDIN_BUFFER_SIZE];
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        if state.is_cancelled() || state.normal_exit() {
+            return;
+        }
+        let count = match read(&mut buffer) {
+            Ok(0) if !interactive => {
+                if !pending.is_empty() && stdin.blocking_send(pending).is_err() {
+                    return;
+                }
+                let _ = stdin.blocking_send(vec![0x04]);
+                return;
+            }
+            Ok(0) => {
+                qovery_log::logrus::error("error while reading on console:EOF");
+                state.cancel();
+                return;
+            }
+            Ok(n) => n,
+            Err(e) => {
+                qovery_log::logrus::error(format!("error while reading on console:{e}"));
+                state.cancel();
+                return;
+            }
+        };
+
+        // In an open session Ctrl+C goes to the remote process, to kill commands inside the container
+        if interactive {
+            let Some(session) = state.open_session() else {
+                if has_stop_key(&buffer[..count]) {
+                    state.stop();
+                    return;
+                }
+                continue;
+            };
+            if !session.same_channel(&stdin) {
+                stdin = session;
+                pending.clear();
+            }
+        }
+
+        let mut data = std::mem::take(&mut pending);
+        data.extend_from_slice(&buffer[..count]);
+        let (to_send, rest) = handle_bracketed_paste_fragmentation(&data);
+        pending = rest;
+
+        // In a terminal, a failed send is a session that ended: its keys are dropped
+        if !to_send.is_empty() && stdin.blocking_send(to_send).is_err() && !interactive {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc as std_mpsc;
+
+    struct Keyboard {
+        keys: std_mpsc::Sender<Vec<u8>>,
+        /// A message each time the reader waits for keys.
+        idle: std_mpsc::Receiver<()>,
+    }
+
+    impl Keyboard {
+        /// Returns once the reader handled `keys`: it waits for the next ones, or stopped.
+        fn press(&self, keys: &[u8]) {
+            self.keys.send(keys.to_vec()).unwrap();
+            let _ = self.idle.recv();
+        }
+    }
+
+    fn start_reader(state: &Arc<State>, interactive: bool) -> (Keyboard, mpsc::Receiver<Vec<u8>>) {
+        let (keys, typed) = std_mpsc::channel::<Vec<u8>>();
+        let (idle_tx, idle) = std_mpsc::channel();
+        let (stdin_tx, stdin_rx) = mpsc::channel(1);
+        let state = state.clone();
+        std::thread::spawn(move || {
+            let read = |buf: &mut [u8]| {
+                let _ = idle_tx.send(());
+                let keys = typed.recv().unwrap_or_default();
+                buf[..keys.len()].copy_from_slice(&keys);
+                Ok(keys.len())
+            };
+            read_user_console(state, interactive, read, stdin_tx);
+        });
+        idle.recv().unwrap();
+        (Keyboard { keys, idle }, stdin_rx)
+    }
+
+    fn open_session(state: &State) -> mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel(1);
+        state.set_open_session(Some(tx));
+        rx
+    }
+
+    #[test]
+    fn stop_keys() {
+        for keys in [&b"\x03"[..], b"\x04", b"ls\x03"] {
+            assert!(has_stop_key(keys), "{keys:?}");
+        }
+        for keys in [&b""[..], b"ls\r", b"\x1b[200~"] {
+            assert!(!has_stop_key(keys), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_key_typed_while_disconnected_stops_the_shell() {
+        for key in [b"\x03", b"\x04"] {
+            let state = Arc::new(State::new());
+            let (keyboard, _stdin) = start_reader(&state, true);
+
+            keyboard.press(key);
+
+            assert!(state.user_cancelled() && state.is_cancelled(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn keys_typed_while_disconnected_never_reach_a_later_session() {
+        let state = Arc::new(State::new());
+        let (keyboard, _stdin) = start_reader(&state, true);
+
+        keyboard.press(b"typed while down");
+        let mut session = open_session(&state);
+        keyboard.press(b"live");
+
+        assert_eq!(session.blocking_recv().unwrap(), b"live");
+        assert!(!state.done());
+    }
+
+    #[test]
+    fn a_live_session_receives_the_stop_keys() {
+        let state = Arc::new(State::new());
+        let (keyboard, _stdin) = start_reader(&state, true);
+        let mut session = open_session(&state);
+
+        for key in [b"\x03", b"\x04"] {
+            keyboard.press(key);
+            assert_eq!(session.blocking_recv().unwrap(), key);
+        }
+
+        assert!(!state.done());
+    }
+
+    #[test]
+    fn keys_a_session_did_not_take_are_dropped_when_it_ends() {
+        let state = Arc::new(State::new());
+        let (keyboard, _stdin) = start_reader(&state, true);
+        let mut ended = open_session(&state);
+        keyboard.press(b"buffered");
+        keyboard.keys.send(b"blocked".to_vec()).unwrap();
+
+        state.set_open_session(None);
+        ended.close();
+        keyboard.idle.recv().unwrap();
+        let mut session = open_session(&state);
+        keyboard.press(b"live");
+
+        assert_eq!(session.blocking_recv().unwrap(), b"live");
+    }
+
+    #[test]
+    fn an_escape_held_for_a_session_is_dropped_when_it_ends() {
+        let state = Arc::new(State::new());
+        let (keyboard, _stdin) = start_reader(&state, true);
+        let _ended = open_session(&state);
+        keyboard.press(b"\x1b");
+
+        let mut session = open_session(&state);
+        keyboard.press(b"live");
+
+        assert_eq!(session.blocking_recv().unwrap(), b"live");
+    }
+
+    #[test]
+    fn piped_input_waits_for_a_session_then_sends_eot() {
+        let state = Arc::new(State::new());
+        let (keyboard, mut stdin) = start_reader(&state, false);
+
+        keyboard.press(b"echo \x03\n");
+        drop(keyboard);
+
+        assert_eq!(stdin.blocking_recv().unwrap(), b"echo \x03\n");
+        assert_eq!(stdin.blocking_recv().unwrap(), b"\x04");
+        assert!(!state.done());
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_the_wait_and_the_dial() {
+        let state = State::new();
+        let stopped = async {
+            tokio::join!(
+                wait_to_retry(&state, Duration::from_secs(3600)),
+                state.unless_cancelled(std::future::pending::<()>()),
+                async { state.stop() },
+            )
+        };
+
+        let (_, dialed, _) = tokio::time::timeout(Duration::from_secs(1), stopped)
+            .await
+            .expect("still waiting 1 s after the stop");
+
+        assert!(dialed.is_none());
+    }
+
+    #[test]
+    fn retry_hint_text() {
+        assert_eq!(
+            retry_hint(RECONNECT_DELAY),
+            "Retrying in 5 seconds, press Ctrl+C to stop."
+        );
+    }
 
     #[test]
     fn bracketed_paste_fragmentation() {

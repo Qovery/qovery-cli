@@ -59,7 +59,9 @@ type attempt struct {
 	tty      bool
 	stable   bool
 	expired  bool
-	err      error
+	// stopped is a stop key typed before the connection opened.
+	stopped bool
+	err     error
 }
 
 type shellSession struct {
@@ -68,6 +70,7 @@ type shellSession struct {
 	command      []string
 	streams      func(ctx context.Context) (streams, error)
 	relayInput   func() io.Reader
+	inputDropper func() func(ctx context.Context) bool
 	closeConsole func()
 	exec         func(ctx context.Context, cred *credential, command []string, st streams) error
 	jitter       func() float64
@@ -86,7 +89,7 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	go func() {
 		select {
@@ -103,6 +106,7 @@ func ExecShellDirect(req *pkg.ShellRequest, relay func(stdin io.Reader)) {
 		command:      req.Command,
 		streams:      console.streams,
 		relayInput:   console.relayInput,
+		inputDropper: console.inputDropper,
 		closeConsole: console.close,
 		exec:         execInPod,
 		jitter:       rand.Float64,
@@ -131,6 +135,9 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 		var exitErr utilexec.ExitError
 		switch {
 		case ctx.Err() != nil:
+			return nil, 0
+		case a.stopped:
+			s.notice.say("Shell exited, not reconnecting.")
 			return nil, 0
 		case a.expired && a.upgraded && !a.tty:
 			s.notice.say("Direct access credential expired: the command was stopped and is not run again.")
@@ -164,15 +171,39 @@ func (s *shellSession) run(ctx context.Context) (*fallbackError, int) {
 			}
 			s.notice.failed(fallback, "retrying")
 		}
-		if !s.clock.sleep(ctx, backoff(waits, s.jitter())) {
+		if !s.waitToReconnect(ctx, backoff(waits, s.jitter())) {
+			s.notice.say("Shell exited, not reconnecting.")
 			return nil, 0
 		}
 		waits++
 	}
 }
 
-// connectOnce runs one shell connection with a new credential. stable means it lasted stableConnection.
+// waitToReconnect returns false when the user stopped the shell during the wait.
+func (s *shellSession) waitToReconnect(ctx context.Context, wait time.Duration) bool {
+	ctx, endWait := context.WithCancel(ctx)
+	defer endWait()
+	keys := &keyWatch{dropper: s.inputDropper, cancel: endWait}
+	keys.start(ctx)
+	waited := s.clock.sleep(ctx, wait)
+	keys.stop()
+	return !keys.stopped.Load() && waited
+}
+
+// connectOnce runs one shell connection with a new credential, and stops it on a stop key typed before it opened.
 func (s *shellSession) connectOnce(ctx context.Context) attempt {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	keys := &keyWatch{dropper: s.inputDropper, cancel: cancel}
+	keys.start(ctx)
+	a := s.connect(ctx, keys)
+	keys.stop()
+	a.stopped = keys.stopped.Load()
+	return a
+}
+
+// connect runs one shell connection. stable means it lasted stableConnection.
+func (s *shellSession) connect(ctx context.Context, keys *keyWatch) attempt {
 	cred, err := s.issueReachable(ctx, s.req)
 	if err != nil {
 		return attempt{err: err}
@@ -186,13 +217,61 @@ func (s *shellSession) connectOnce(ctx context.Context) attempt {
 			if err != nil {
 				return err
 			}
-			st.upgraded = func() { upgraded.Store(true) }
+			// The first connection puts the terminal in raw mode: from then on Ctrl+C is a key, not a signal.
+			keys.start(ctx)
+			st.upgraded = func() {
+				keys.stop()
+				upgraded.Store(true)
+			}
 			tty, started = st.tty, s.clock.now()
 			return s.exec(ctx, cred, s.command, st)
 		})
 	})
 	stable := !started.IsZero() && s.clock.now().Sub(started) >= stableConnection
 	return attempt{upgraded: upgraded.Load(), tty: tty, stable: stable, expired: expired, err: err}
+}
+
+// keyWatch drops what the user types while no connection is open, and cancels on a stop key.
+type keyWatch struct {
+	dropper func() func(ctx context.Context) bool
+	cancel  context.CancelFunc
+	stopped atomic.Bool
+	mu      sync.Mutex
+	end     context.CancelFunc
+	done    chan struct{}
+}
+
+// start does nothing once a watch started, or while the keys can't be watched yet.
+func (w *keyWatch) start(ctx context.Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.done != nil {
+		return
+	}
+	drop := w.dropper()
+	if drop == nil {
+		return
+	}
+	ctx, end := context.WithCancel(ctx)
+	done := make(chan struct{})
+	w.end, w.done = end, done
+	go func() {
+		defer close(done)
+		if drop(ctx) {
+			w.stopped.Store(true)
+			w.cancel()
+		}
+	}()
+}
+
+// stop ends the watch and waits for it, so that the connection reads every key typed after.
+func (w *keyWatch) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.done != nil {
+		w.end()
+		<-w.done
+	}
 }
 
 func execInPod(ctx context.Context, cred *credential, command []string, st streams) error {
@@ -231,7 +310,7 @@ func execInPod(ctx context.Context, cred *credential, command []string, st strea
 }
 
 // terminal opens the console on the first connection. One goroutine reads stdin for the whole run and hands what it
-// read to each connection in turn, then to the relay: nothing it read is lost between them.
+// read to each connection in turn, then to the relay. Only the keys typed in a terminal between two connections are lost.
 type terminal struct {
 	notice     *notifier
 	stdin      io.Reader
@@ -276,6 +355,15 @@ func (t *terminal) relayInput() io.Reader {
 	return inputReader{ctx: context.Background(), input: t.input}
 }
 
+// inputDropper returns what drops the user's keys, or nil when stdin is piped or a terminal not in raw mode yet:
+// Ctrl+C is then a signal. Its caller's goroutine must be the one that runs streams.
+func (t *terminal) inputDropper() func(ctx context.Context) bool {
+	if !t.isTerminal || t.input == nil {
+		return nil
+	}
+	return t.input.drop
+}
+
 func (t *terminal) close() {
 	if t.console != nil {
 		_ = t.console.Reset()
@@ -302,6 +390,25 @@ type sharedInput struct {
 	mu      sync.Mutex
 	data    <-chan []byte
 	pending []byte
+}
+
+func (in *sharedInput) drop(ctx context.Context) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.pending = nil
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case keys, ok := <-in.data:
+			if !ok {
+				return false
+			}
+			if pkg.HasStopKey(keys) {
+				return true
+			}
+		}
+	}
 }
 
 // inputReader reads the shared input for one connection, and gives EOF once that connection is over.
