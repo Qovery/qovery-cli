@@ -1965,7 +1965,7 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "Steps run: none\nNext step: stop the cluster again, from the Console or with qovery cluster stop --organization \"my-org\" --cluster \"production\". Don't deploy it: its last run was a stop.\n",
+    "stdout_contains": "Steps run: none\nNext step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.\n",
     "requests": [
      "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
      "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
@@ -2031,7 +2031,7 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "Steps run: none\nWarning: the queued environment deployments of this cluster were not released.\nNext step: stop the cluster again, from the Console or with qovery cluster stop --organization \"my-org\" --cluster \"production\". Don't deploy it: its last run was a stop.\n",
+    "stdout_contains": "Steps run: none\nWarning: the queued environment deployments of this cluster were not released.\nNext step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.\n",
     "requests": [
      "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
      "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
@@ -2103,7 +2103,7 @@
    }
   },
   {
-   "name": "force-status control characters in names",
+   "name": "force-status hidden characters in names",
    "args": [
     "admin",
     "cluster",
@@ -2115,7 +2115,7 @@
     "--reason",
     "stuck"
    ],
-   "stdin": "yes\n",
+   "stdin": "no\n",
    "fixtures": [
     {
      "method": "GET",
@@ -2123,46 +2123,86 @@
      "status": 200,
      "body": {
       "cluster_id": "11111111-1111-1111-1111-111111111111",
-      "cluster_name": "prod\u001b[2Juction",
+      "cluster_name": "prod\u001b[2Juc\u202etion\u200b",
       "organization_id": "22222222-2222-2222-2222-222222222222",
-      "organization_name": "my\u0007-org\u009b",
+      "organization_name": "my\u0007-org\u009b\u2066\ufeff",
       "deployment_id": "33333333-3333-3333-3333-333333333333",
       "current_status": "DEPLOYING",
-      "desired_status": "STOPPED",
+      "desired_status": "RUNNING",
       "is_dry_run": false,
       "operation": "CLUSTER",
       "is_cluster_deployed": true,
       "dispatched": true,
       "last_activity_at": "2026-12-29T07:00:00Z",
       "allowed_after": "2026-12-29T08:10:00Z",
-      "would_write": "STOP_ERROR",
+      "would_write": "FAILED",
       "replay_steps": [],
       "refusals": []
      },
      "query": {
       "status": "FAILED"
      }
-    },
-    {
-     "method": "POST",
-     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
-     "status": 200,
-     "body": {
-      "cluster_id": "11111111-1111-1111-1111-111111111111",
-      "organization_id": "22222222-2222-2222-2222-222222222222",
-      "deployment_id": "33333333-3333-3333-3333-333333333333",
-      "previous_status": "DEPLOYING",
-      "status_written": "STOP_ERROR",
-      "replayed_steps": []
-     }
     }
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "--organization \"my-org\" --cluster \"prod[2Juction\"",
+    "stdout_contains": "Cluster:             prod[2Juction (11111111-1111-1111-1111-111111111111)\nOrganization:        my-org (",
     "requests": [
-     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
-     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status hidden characters in refusals",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "RUNNING",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": [
+       {
+        "code": "RECENT_\u200bACTIVITY",
+        "message": "still\u001b[31m run\u2060ning\u2069"
+       }
+      ]
+     },
+     "query": {
+      "status": "RUNNING"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "- RECENT_ACTIVITY: still[31m running\n",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
     ]
    }
   },

@@ -340,7 +340,7 @@ func TestForceClusterStatusNextStepNeverDeploysAStopOrADelete(t *testing.T) {
 	}{
 		{"RUNNING", "Next step: qovery admin cluster deploy -f ClusterId=" + forceStatusClusterID + " -f CurrentStatus=DEPLOYED --disable-dry-run\n"},
 		{"FAILED", "Next step: qovery admin cluster deploy -f ClusterId=" + forceStatusClusterID + " -f CurrentStatus=DEPLOYMENT_ERROR --disable-dry-run\n"},
-		{"STOP_ERROR", `Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "acme" --cluster "production". Don't deploy it: its last run was a stop.` + "\n"},
+		{"STOP_ERROR", "Next step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.\n"},
 		{"DELETE_ERROR", "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.\n"},
 		{"CANCELED", "Next step: check the cluster in the Console before any deploy: q-core wrote the status CANCELED.\n"},
 	}
@@ -366,19 +366,32 @@ func TestForceClusterStatusNextStepNeverDeploysAStopOrADelete(t *testing.T) {
 	}
 }
 
-func TestForceClusterStatusStripsControlCharactersFromNames(t *testing.T) {
-	preview := strings.NewReplacer(`"production"`, `"prod\u001b[2Juction"`, `"acme"`, `"ac\u0007me\u009b"`).Replace(fmt.Sprintf(forceStatusPreviewBody, true, `[{"code": "RECENT_ACTIVITY", "message": "still\u001b[31m running"}]`))
+func TestForceClusterStatusStripsHiddenCharactersFromNames(t *testing.T) {
+	preview := strings.NewReplacer(`"production"`, `"prod\u001b[2Juc\u202etion\u200b"`, `"acme"`, `"ac\u0007me\u009b\u2066\ufeff"`).Replace(fmt.Sprintf(forceStatusPreviewBody, true, `[{"code": "RECENT_ACTIVITY", "message": "still\u001b[31m run\u2060ning\u2069"}]`))
 	_, api := newForceStatusTestServer(t, http.StatusOK, preview, http.StatusOK, "{}")
 	var out bytes.Buffer
 
 	_ = forceClusterStatus(context.Background(), api, mustForceStatusInput(t, "FAILED", "stuck"), &out, func() bool { return true })
 	output := out.String()
-	if strings.ContainsAny(output, "\x1b\x07\u009b") {
+	if strings.ContainsAny(output, "\x1b\x07\u009b\u202e\u200b\u2066\ufeff\u2060\u2069") {
 		t.Fatalf("control characters reached the terminal: %q", output)
 	}
 	for _, expected := range []string{"Cluster:             prod[2Juction (", "Organization:        acme (", "- RECENT_ACTIVITY: still[31m running\n"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("missing %q in output:\n%s", expected, output)
+		}
+	}
+}
+
+func TestIsHiddenFormatCharacter(t *testing.T) {
+	for _, r := range []rune{0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x2064, 0x2066, 0x2069, 0xFEFF} {
+		if !isHiddenFormatCharacter(r) {
+			t.Errorf("U+%04X must be stripped", r)
+		}
+	}
+	for _, r := range []rune{'a', 'é', 0x200A, 0x2010, 0x2065, 0x206A, 0x1F680} {
+		if isHiddenFormatCharacter(r) {
+			t.Errorf("U+%04X must be kept", r)
 		}
 	}
 }

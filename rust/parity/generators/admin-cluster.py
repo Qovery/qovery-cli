@@ -236,8 +236,7 @@ case("force-status failed never deployed", FS + ["--status", "FAILED", "--reason
      fixtures=[fs_get(200, fs_preview(is_cluster_deployed=False, dispatched=False, operation=None, current_status="WAITING_RUNNING")),
                fx("POST", FS_PATH, 200, fs_result("FAILED"))],
      expect={"exit": 0, "stdout_contains": "delete-cluster-undeployed-in-error", "requests": FS_GET_POST})
-FS_STOP_NEXT = ('Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "my-org" --cluster "production". '
-                "Don't deploy it: its last run was a stop.\n")
+FS_STOP_NEXT = "Next step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.\n"
 FS_DELETE_NEXT = "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.\n"
 case("force-status failed stop error", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(desired_status="STOPPED", current_status="STOPPING", would_write="STOP_ERROR")),
@@ -252,10 +251,12 @@ case("force-status failed delete error", FS + ["--status", "FAILED", "--reason",
      fixtures=[fs_get(200, fs_preview(desired_status="DELETED", current_status="DELETING", would_write="DELETE_ERROR")),
                fx("POST", FS_PATH, 200, fs_result("DELETE_ERROR"))],
      expect={"exit": 0, "stdout_contains": "Steps run: none\n" + FS_DELETE_NEXT, "requests": FS_GET_POST})
-case("force-status control characters in names", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
-     fixtures=[fs_get(200, fs_preview(cluster_name="prod\x1b[2Juction", organization_name="my\x07-org\u009b", desired_status="STOPPED", would_write="STOP_ERROR")),
-               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))],
-     expect={"exit": 0, "stdout_contains": '--organization "my-org" --cluster "prod[2Juction"', "requests": FS_GET_POST})
+case("force-status hidden characters in names", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="no\n",
+     fixtures=[fs_get(200, fs_preview(cluster_name="prod\x1b[2Juc\u202etion\u200b", organization_name="my\x07-org\u009b\u2066\ufeff"))],
+     expect={"exit": 0, "stdout_contains": "Cluster:             prod[2Juction (" + FS_ID + ")\nOrganization:        my-org (", "requests": FS_GET_ONLY})
+case("force-status hidden characters in refusals", FS + ["--status", "RUNNING", "--reason", "stuck"],
+     fixtures=[fs_get(200, fs_preview(refusals=[{"code": "RECENT_\u200bACTIVITY", "message": "still\x1b[31m run\u2060ning\u2069"}]), query_status="RUNNING")],
+     expect={"exit": 1, "stdout_contains": "- RECENT_ACTIVITY: still[31m running\n", "requests": FS_GET_ONLY})
 case("force-status running", FS + ["--status", "RUNNING", "--reason", "engine logs show the deployment succeeded"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], is_dry_run=True), query_status="RUNNING"),
                fx("POST", FS_PATH, 200, fs_result("RUNNING", ["RELEASE_QUEUED_DEPLOYMENTS"]))],

@@ -262,7 +262,7 @@ func forceClusterStatus(
 	if len(preview.Refusals) > 0 {
 		_, _ = fmt.Fprintln(out, "q-core refuses to force the status:")
 		for _, refusal := range preview.Refusals {
-			_, _ = fmt.Fprintf(out, "- %s: %s\n", withoutControlCharacters(refusal.Code), withoutControlCharacters(refusal.Message))
+			_, _ = fmt.Fprintf(out, "- %s: %s\n", withoutHiddenCharacters(refusal.Code), withoutHiddenCharacters(refusal.Message))
 		}
 		return fmt.Errorf("the status of cluster %s was not forced", input.clusterID)
 	}
@@ -284,7 +284,7 @@ func forceClusterStatus(
 	}
 	_, _ = fmt.Fprintf(out, "Status written: %s (was %s) on deployment %s\n", result.StatusWritten, result.PreviousStatus, result.DeploymentID)
 	_, _ = fmt.Fprintf(out, "Steps run: %s\n", stepsOrNone(result.ReplayedSteps))
-	nextStep, deploys := forceClusterStatusNextStep(input.clusterID, result.StatusWritten, preview)
+	nextStep, deploys := forceClusterStatusNextStep(input.clusterID, result.StatusWritten)
 	if slices.Contains(preview.ReplaySteps, releaseQueuedDeploymentsStep) && !slices.Contains(result.ReplayedSteps, releaseQueuedDeploymentsStep) {
 		warning := "Warning: the queued environment deployments of this cluster were not released."
 		if deploys {
@@ -298,7 +298,7 @@ func forceClusterStatus(
 
 // forceClusterStatusNextStep says whether the next step deploys the cluster: never after a stop or a
 // delete, since a deploy would undo what the customer asked for.
-func forceClusterStatusNextStep(clusterID string, statusWritten string, preview *forceClusterStatusPreview) (string, bool) {
+func forceClusterStatusNextStep(clusterID string, statusWritten string) (string, bool) {
 	switch statusWritten {
 	case "RUNNING", "FAILED":
 		currentStatus := "DEPLOYED"
@@ -307,10 +307,7 @@ func forceClusterStatusNextStep(clusterID string, statusWritten string, preview 
 		}
 		return fmt.Sprintf("Next step: qovery admin cluster deploy -f ClusterId=%s -f CurrentStatus=%s --disable-dry-run", clusterID, currentStatus), true
 	case "STOP_ERROR":
-		return fmt.Sprintf(
-			"Next step: stop the cluster again, from the Console or with qovery cluster stop --organization %q --cluster %q. Don't deploy it: its last run was a stop.",
-			withoutControlCharacters(preview.OrganizationName), withoutControlCharacters(preview.ClusterName),
-		), false
+		return "Next step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.", false
 	case "DELETE_ERROR":
 		return "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.", false
 	default:
@@ -318,20 +315,26 @@ func forceClusterStatusNextStep(clusterID string, statusWritten string, preview 
 	}
 }
 
-// withoutControlCharacters keeps customer-controlled names from moving the cursor or recoloring the terminal.
-func withoutControlCharacters(text string) string {
+// withoutHiddenCharacters keeps customer-controlled text from moving the cursor, recoloring the terminal
+// or reordering and hiding what the operator reads (bidi and zero-width format characters).
+func withoutHiddenCharacters(text string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || isHiddenFormatCharacter(r) {
 			return -1
 		}
 		return r
 	}, text)
 }
 
+func isHiddenFormatCharacter(r rune) bool {
+	return (r >= 0x200B && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2060 && r <= 0x2064) ||
+		(r >= 0x2066 && r <= 0x2069) || r == 0xFEFF
+}
+
 func printForceClusterStatusPreview(out io.Writer, preview *forceClusterStatusPreview) {
 	lines := [][2]string{
-		{"Cluster:", fmt.Sprintf("%s (%s)", withoutControlCharacters(preview.ClusterName), preview.ClusterID)},
-		{"Organization:", fmt.Sprintf("%s (%s)", withoutControlCharacters(preview.OrganizationName), preview.OrganizationID)},
+		{"Cluster:", fmt.Sprintf("%s (%s)", withoutHiddenCharacters(preview.ClusterName), preview.ClusterID)},
+		{"Organization:", fmt.Sprintf("%s (%s)", withoutHiddenCharacters(preview.OrganizationName), preview.OrganizationID)},
 		{"Deployment:", preview.DeploymentID},
 		{"Current status:", preview.CurrentStatus},
 		{"Desired status:", preview.DesiredStatus},

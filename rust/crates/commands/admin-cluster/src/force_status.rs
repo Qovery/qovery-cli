@@ -321,7 +321,7 @@ fn steps_or_none(steps: &[String]) -> String {
 
 /// `forceClusterStatusNextStep`: the next step, and whether it deploys the cluster. Never after a stop or a
 /// delete, since a deploy would undo what the customer asked for.
-pub fn next_step(cluster_id: &str, status_written: &str, p: &Preview) -> (String, bool) {
+pub fn next_step(cluster_id: &str, status_written: &str) -> (String, bool) {
     match status_written {
         "RUNNING" | "FAILED" => {
             let current_status = if status_written == "FAILED" {
@@ -337,11 +337,7 @@ pub fn next_step(cluster_id: &str, status_written: &str, p: &Preview) -> (String
             )
         }
         "STOP_ERROR" => (
-            format!(
-                "Next step: stop the cluster again, from the Console or with qovery cluster stop --organization {} --cluster {}. Don't deploy it: its last run was a stop.",
-                quote(&without_control_characters(&p.organization_name)),
-                quote(&without_control_characters(&p.cluster_name))
-            ),
+            "Next step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.".to_string(),
             false,
         ),
         "DELETE_ERROR" => (
@@ -357,9 +353,17 @@ pub fn next_step(cluster_id: &str, status_written: &str, p: &Preview) -> (String
     }
 }
 
-/// `withoutControlCharacters`: keeps customer-controlled names from moving the cursor or recoloring the terminal.
-pub fn without_control_characters(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).collect()
+/// `withoutHiddenCharacters`: keeps customer-controlled text from moving the cursor, recoloring the terminal
+/// or reordering and hiding what the operator reads (bidi and zero-width format characters).
+pub fn without_hidden_characters(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && !is_hidden_format_character(*c))
+        .collect()
+}
+
+/// `isHiddenFormatCharacter`.
+pub fn is_hidden_format_character(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
 }
 
 fn line(label: &str, value: &str) -> String {
@@ -373,7 +377,7 @@ pub fn preview_lines(p: &Preview) -> Vec<String> {
             "Cluster:",
             &format!(
                 "{} ({})",
-                without_control_characters(&p.cluster_name),
+                without_hidden_characters(&p.cluster_name),
                 p.cluster_id
             ),
         ),
@@ -381,7 +385,7 @@ pub fn preview_lines(p: &Preview) -> Vec<String> {
             "Organization:",
             &format!(
                 "{} ({})",
-                without_control_characters(&p.organization_name),
+                without_hidden_characters(&p.organization_name),
                 p.organization_id
             ),
         ),
@@ -412,8 +416,8 @@ fn force_cluster_status(api: &Api, input: &Input) -> Result<(), String> {
         for refusal in &preview.refusals {
             out(format!(
                 "- {}: {}",
-                without_control_characters(&refusal.code),
-                without_control_characters(&refusal.message)
+                without_hidden_characters(&refusal.code),
+                without_hidden_characters(&refusal.message)
             ));
         }
         return Err(format!(
@@ -445,7 +449,7 @@ fn force_cluster_status(api: &Api, input: &Input) -> Result<(), String> {
         "Steps run: {}",
         steps_or_none(&result.replayed_steps)
     ));
-    let (next, deploys) = next_step(&input.cluster_id, &result.status_written, &preview);
+    let (next, deploys) = next_step(&input.cluster_id, &result.status_written);
     let released = |steps: &[String]| steps.iter().any(|s| s == RELEASE_QUEUED_DEPLOYMENTS_STEP);
     if released(&preview.replay_steps) && !released(&result.replayed_steps) {
         let mut warning =
@@ -596,11 +600,6 @@ mod tests {
 
     #[test]
     fn next_steps() {
-        let preview = Preview {
-            cluster_name: "prod\x1b[2Juction".to_string(),
-            organization_name: "acme".to_string(),
-            ..Preview::default()
-        };
         let cases = [
             (
                 "RUNNING",
@@ -614,7 +613,7 @@ mod tests {
             ),
             (
                 "STOP_ERROR",
-                r#"Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "acme" --cluster "prod[2Juction". Don't deploy it: its last run was a stop."#,
+                "Next step: stop the cluster again, from the Console. Don't deploy it: its last run was a stop.",
                 false,
             ),
             (
@@ -630,7 +629,7 @@ mod tests {
         ];
         for (status, line, deploys) in cases {
             assert_eq!(
-                next_step("c", status, &preview),
+                next_step("c", status),
                 (line.to_string(), deploys),
                 "{status}"
             );
@@ -652,10 +651,23 @@ mod tests {
     }
 
     #[test]
-    fn control_characters_are_stripped() {
+    fn hidden_characters_are_stripped() {
         assert_eq!(
-            without_control_characters("ac\u{7}me\u{9b}\x1b[31m"),
-            "acme[31m"
+            without_hidden_characters(
+                "ac\u{7}me\u{9b}\x1b[31m\u{202E}x\u{200B}\u{2066}\u{FEFF}\u{2060}"
+            ),
+            "acme[31mx"
         );
+        for c in [
+            '\u{200B}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2060}', '\u{2064}', '\u{2066}',
+            '\u{2069}', '\u{FEFF}',
+        ] {
+            assert!(is_hidden_format_character(c), "{c:?} must be stripped");
+        }
+        for c in [
+            'a', 'é', '\u{200A}', '\u{2010}', '\u{2065}', '\u{206A}', '🚀',
+        ] {
+            assert!(!is_hidden_format_character(c), "{c:?} must be kept");
+        }
     }
 }
