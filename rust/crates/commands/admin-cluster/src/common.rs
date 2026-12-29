@@ -98,6 +98,64 @@ pub fn http_request_ctx(
     http_request_with(method, url, headers, body, Some(timeout), true)
 }
 
+/// [`http_request`] for Go callers that read `io.LimitReader(res.Body, limit)` and return its read errors.
+pub fn http_request_limited(
+    method: Method,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+    limit: u64,
+) -> Result<HttpResponse, String> {
+    use std::io::Read;
+    let res = send(method, url, headers, body, Some(timeout), false)?;
+    let status = res.status().as_u16();
+    let remote = res.remote_addr();
+    let mut body = Vec::new();
+    res.take(limit)
+        .read_to_end(&mut body)
+        .map_err(|e| go_body_read_error(&e, remote))?;
+    Ok(HttpResponse { status, body })
+}
+
+const BODY_READ_TIMEOUT: &str =
+    "context deadline exceeded (Client.Timeout or context cancellation while reading body)";
+
+/// Go's error for a failed read of an `http.Client` response body. For a socket error Go also names the
+/// local address (`read tcp 127.0.0.1:1->10.0.0.1:443`), which reqwest doesn't expose.
+fn go_body_read_error(e: &std::io::Error, remote: Option<std::net::SocketAddr>) -> String {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if err
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout)
+        {
+            return BODY_READ_TIMEOUT.to_string();
+        }
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                std::io::ErrorKind::TimedOut => return BODY_READ_TIMEOUT.to_string(),
+                std::io::ErrorKind::UnexpectedEof => return "unexpected EOF".to_string(),
+                _ if io.raw_os_error().is_some() => {
+                    let text = qovery_core::gosys::errno_text(io);
+                    return match remote {
+                        Some(addr) => format!("read tcp {addr}: read: {text}"),
+                        None => format!("read: {text}"),
+                    };
+                }
+                _ => {}
+            }
+            // `io::Error::source` skips the error it wraps
+            if let Some(inner) = io.get_ref() {
+                cur = Some(inner);
+                continue;
+            }
+        }
+        cur = err.source();
+    }
+    innermost_error(e)
+}
+
 fn http_request_with(
     method: Method,
     url: &str,
@@ -106,6 +164,23 @@ fn http_request_with(
     timeout: Option<Duration>,
     context_deadline: bool,
 ) -> Result<HttpResponse, String> {
+    let mut res = send(method, url, headers, body, timeout, context_deadline)?;
+    let status = res.status().as_u16();
+    // Go's callers read the body with `body, _ := io.ReadAll(res.Body)`: a read error is ignored
+    // and the bytes read before it are kept
+    let mut body = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut res, &mut body);
+    Ok(HttpResponse { status, body })
+}
+
+fn send(
+    method: Method,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+    timeout: Option<Duration>,
+    context_deadline: bool,
+) -> Result<reqwest::blocking::Response, String> {
     let parsed = match url::Url::parse(url) {
         Ok(u) => u,
         Err(url::ParseError::RelativeUrlWithoutBase) => {
@@ -135,15 +210,8 @@ fn http_request_with(
     if let Some(b) = body {
         req = req.body(b);
     }
-    let mut res = req
-        .send()
-        .map_err(|e| go_transport_error(&method, url, &e, context_deadline))?;
-    let status = res.status().as_u16();
-    // Go's callers read the body with `body, _ := io.ReadAll(res.Body)`: a read error is ignored
-    // and the bytes read before it are kept
-    let mut body = Vec::new();
-    let _ = std::io::Read::read_to_end(&mut res, &mut body);
-    Ok(HttpResponse { status, body })
+    req.send()
+        .map_err(|e| go_transport_error(&method, url, &e, context_deadline))
 }
 
 pub use qovery_core::auth::authorization;
@@ -278,6 +346,49 @@ mod tests {
         let t = chrono::DateTime::parse_from_rfc3339("2024-01-02T03:04:05+02:00").unwrap();
         assert_eq!(rfc3339(&t), "2024-01-02T03:04:05+02:00");
         assert_eq!(rfc1123(&t), "Tue, 02 Jan 2024 03:04:05 +0200");
+    }
+
+    /// A server that answers part of a body, waits `pause`, then closes; with `reset`, it leaves all but the
+    /// first byte of the request unread so that the close resets the connection.
+    fn answer_then_close(pause: Duration, reset: bool) -> std::net::SocketAddr {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let read = if reset { 1 } else { buf.len() };
+            let _ = stream.read(&mut buf[..read]);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"a\"");
+            std::thread::sleep(pause);
+        });
+        addr
+    }
+
+    fn read_limited(addr: std::net::SocketAddr, timeout: Duration) -> String {
+        let url = format!("http://{addr}/");
+        http_request_limited(Method::GET, &url, &[], None, timeout, 1 << 20).unwrap_err()
+    }
+
+    #[test]
+    fn body_read_errors_are_go_s() {
+        let addr = answer_then_close(Duration::ZERO, false);
+        assert_eq!(
+            read_limited(addr, Duration::from_secs(10)),
+            "unexpected EOF"
+        );
+
+        let addr = answer_then_close(Duration::from_secs(3), false);
+        assert_eq!(
+            read_limited(addr, Duration::from_millis(500)),
+            "context deadline exceeded (Client.Timeout or context cancellation while reading body)"
+        );
+
+        let addr = answer_then_close(Duration::from_millis(300), true);
+        assert_eq!(
+            read_limited(addr, Duration::from_secs(10)),
+            format!("read tcp {addr}: read: connection reset by peer")
+        );
     }
 
     #[test]

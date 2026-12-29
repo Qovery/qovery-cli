@@ -9,6 +9,7 @@ fixtures.json is a list of routes:
   {"method": "POST", "path": "/x", "query": {"k": "v"}, "status": 202, "body_raw": "text", "headers": {"Content-Type": "text/plain"}}
 
 * `responses` is a sequence: each matching request consumes the next one, the last one repeats.
+* `leading_spaces` puts that many spaces before the body, to exceed a size limit without a huge fixture.
 * Routes are tried in order; the first match wins. Unmatched requests get a 404 and are logged with "unmatched": true.
 * Every request is appended to the request log as one JSON line: method, path, query, body, and accept when the
   Accept header is neither application/json nor */*.
@@ -88,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             headers.setdefault("Content-Type", "application/json")
         else:
             payload = b""
+        payload = b" " * response.get("leading_spaces", 0) + payload
         self.send_response(status)
         for k, v in headers.items():
             self.send_header(k, v)
