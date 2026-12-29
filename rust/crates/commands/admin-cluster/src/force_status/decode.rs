@@ -7,7 +7,7 @@ use serde_json::value::RawValue;
 use std::fmt;
 
 /// Object entries in document order, duplicates kept: Go fails on the first wrong type, even when a later
-/// duplicate is valid.
+/// duplicate is valid. Keys are read raw: serde refuses a lone surrogate escape in a key as in a value.
 struct Entries(Vec<(String, Box<RawValue>)>);
 
 impl<'de> Deserialize<'de> for Entries {
@@ -20,8 +20,8 @@ impl<'de> Deserialize<'de> for Entries {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entries, A::Error> {
                 let mut entries = Vec::new();
-                while let Some(entry) = map.next_entry::<String, Box<RawValue>>()? {
-                    entries.push(entry);
+                while let Some((key, value)) = map.next_entry::<Box<RawValue>, Box<RawValue>>()? {
+                    entries.push((unquote(key.get()), value));
                 }
                 Ok(Entries(entries))
             }
@@ -67,11 +67,67 @@ fn parse<T: serde::de::DeserializeOwned>(raw: &RawValue) -> Result<T, String> {
     serde_json::from_str(raw.get()).map_err(|e| e.to_string())
 }
 
+/// Go's `unquote` of a string literal that `go_json_check_valid` accepted: a lone or mismatched surrogate
+/// escape becomes U+FFFD, where serde refuses the whole document.
+fn unquote(literal: &str) -> String {
+    let literal = literal.trim();
+    let mut rest = literal
+        .strip_prefix('"')
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap_or(literal);
+    let mut out = String::with_capacity(rest.len());
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        let escape = &rest[i + 1..];
+        let (c, len) = match escape.bytes().next() {
+            Some(b'b') => ('\u{8}', 1),
+            Some(b'f') => ('\u{c}', 1),
+            Some(b'n') => ('\n', 1),
+            Some(b'r') => ('\r', 1),
+            Some(b't') => ('\t', 1),
+            Some(b'u') => unicode_escape(escape),
+            Some(other) => (char::from(other), 1),
+            None => break,
+        };
+        out.push(c);
+        rest = escape.get(len..).unwrap_or_default();
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The character of the `\uXXXX` escape that `escape` starts (at its `u`), joined with a following `\uXXXX`
+/// when the two form a surrogate pair, and the length it takes in `escape`.
+fn unicode_escape(escape: &str) -> (char, usize) {
+    let hex = |s: &str| {
+        let digits = s.get(..4)?;
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(digits, 16).ok()
+    };
+    let Some(first) = escape.get(1..).and_then(hex) else {
+        return ('\u{FFFD}', 1);
+    };
+    let second = escape
+        .get(5..)
+        .and_then(|s| s.strip_prefix("\\u"))
+        .and_then(hex);
+    if let Some(second) = second
+        && (0xD800..0xDC00).contains(&first)
+        && (0xDC00..0xE000).contains(&second)
+    {
+        let pair = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
+        return (char::from_u32(pair).unwrap_or('\u{FFFD}'), 11);
+    }
+    (char::from_u32(first).unwrap_or('\u{FFFD}'), 5)
+}
+
 /// `None` for a null, which leaves a Go `string` unchanged and resets a `*string`.
 fn string(raw: &RawValue, target: &Target) -> Result<Option<String>, String> {
     match kind(raw) {
         "null" => Ok(None),
-        "string" => parse(raw).map(Some),
+        "string" => Ok(Some(unquote(raw.get()))),
         _ => Err(type_error(raw, target, "string")),
     }
 }
@@ -180,6 +236,17 @@ pub fn preview(body: &[u8]) -> Result<Preview, String> {
         }
     }
     Ok(p)
+}
+
+/// `problemDetail`'s `json.Unmarshal` into `struct { Detail string }`: `None` when Go's fails.
+pub fn detail(body: &[u8]) -> Option<String> {
+    let mut detail = String::new();
+    for (key, v) in document(body, "problem").ok()? {
+        if key.eq_ignore_ascii_case("detail") {
+            set(&mut detail, string(&v, &Target::Document).ok()?);
+        }
+    }
+    Some(detail)
 }
 
 pub fn result(body: &[u8]) -> Result<ForceResult, String> {
@@ -376,6 +443,62 @@ mod tests {
             replayed_steps: vec!["s".to_string()],
         };
         assert_eq!(r, expected);
+    }
+
+    #[test]
+    fn strings_decode_like_go() {
+        let cases = [
+            (r#""\ud800""#, "\u{FFFD}"),
+            (r#""\udc00""#, "\u{FFFD}"),
+            (
+                r#""a\ud800b\udc00c\ud83d\ude80d""#,
+                "a\u{FFFD}b\u{FFFD}c🚀d",
+            ),
+            (r#""\ud800\ud83d\ude80""#, "\u{FFFD}🚀"),
+            (r#""\udc00\ud800""#, "\u{FFFD}\u{FFFD}"),
+            (r#""\ud800\u0041""#, "\u{FFFD}A"),
+            (r#""\ud800\\u0041""#, "\u{FFFD}\\u0041"),
+            (r#""\uDBFF\uDFFF""#, "\u{10FFFF}"),
+            (r#""\"\\\/\b\f\n\r\t é\u00e9""#, "\"\\/\u{8}\u{c}\n\r\t éé"),
+        ];
+        for (literal, expected) in cases {
+            let body = format!(
+                r#"{{"cluster_name": {literal}, "replay_steps": [{literal}], "refusals": [{{"message": {literal}}}]}}"#
+            );
+            let p = preview(body.as_bytes()).unwrap();
+            assert_eq!(p.cluster_name, expected, "{literal}");
+            assert_eq!(p.replay_steps, [expected], "{literal}");
+            assert_eq!(p.refusals[0].message, expected, "{literal}");
+            let r = result(format!(r#"{{"status_written": {literal}}}"#).as_bytes()).unwrap();
+            assert_eq!(r.status_written, expected, "{literal}");
+        }
+    }
+
+    #[test]
+    fn keys_are_unquoted_like_go() {
+        let p = preview(br#"{"cluster_n\u0061me": "x", "cluster_\ud800name": 1, "refusals": [{"co\udc00de": 1}]}"#)
+            .unwrap();
+        assert_eq!(p.cluster_name, "x");
+        assert_eq!(p.refusals, [Refusal::default()]);
+    }
+
+    #[test]
+    fn problem_details_decode_like_go() {
+        let cases = [
+            (
+                r#"{"detail": "Cluster \ud800 not found"}"#,
+                Some("Cluster \u{FFFD} not found"),
+            ),
+            (r#"{"detail": "a", "DETAIL": "b"}"#, Some("b")),
+            (r#"{"detail": null}"#, Some("")),
+            (r#"{"status": 500}"#, Some("")),
+            (r#"{"detail": 5}"#, None),
+            (r#"["detail"]"#, None),
+            ("forbidden", None),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(detail(body.as_bytes()).as_deref(), expected, "{body}");
+        }
     }
 
     #[test]

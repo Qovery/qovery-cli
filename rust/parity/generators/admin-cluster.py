@@ -261,6 +261,14 @@ case("force-status hidden characters in names", FS + ["--status", "FAILED", "--r
 case("force-status hidden characters in refusals", FS + ["--status", "RUNNING", "--reason", "stuck"],
      fixtures=[fs_get(200, fs_preview(refusals=[{"code": "RECENT_\u200bACTIVITY", "message": "still\x1b[31m run\u2060ning\u2069"}]), query_status="RUNNING")],
      expect={"exit": 1, "stdout_contains": "- RECENT_ACTIVITY: still[31m running\n", "requests": FS_GET_ONLY})
+# json.dumps escapes each surrogate as \uXXXX: a lone one, then a valid pair, then a low one before a high one
+case("force-status surrogate escapes in names", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="no\n",
+     fixtures=[fs_get(200, fs_preview(cluster_name="prod\ud800uction \U0001F680 \udc00\ud800"))],
+     expect={"exit": 0, "stdout_contains": "Cluster:             prod\ufffduction \U0001F680 \ufffd\ufffd (" + FS_ID + ")\n",
+             "requests": FS_GET_ONLY})
+case("force-status surrogate escape in an error", FS + ["--status", "FAILED", "--reason", "stuck"],
+     fixtures=[fs_get(404, fs_problem(404, "Not Found", "Cluster \ud800 not found"), headers=PROBLEM)],
+     expect={"exit": 1, "stdout_contains": "force-status preview API returned 404 Not Found: Cluster \ufffd not found\n", "requests": FS_GET_ONLY})
 case("force-status running", FS + ["--status", "RUNNING", "--reason", "engine logs show the deployment succeeded"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], is_dry_run=True), query_status="RUNNING"),
                fx("POST", FS_PATH, 200, fs_result("RUNNING", ["RELEASE_QUEUED_DEPLOYMENTS"]))],

@@ -2,11 +2,10 @@
 
 mod decode;
 
-use crate::common::{HttpResponse, Method, go_field, http_request_limited, validate};
+use crate::common::{HttpResponse, Method, http_request_limited, validate};
 use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
 use qovery_log::gofmt::{go_marshal, quote};
 use serde::Serialize;
-use serde_json::Value;
 use std::time::Duration;
 
 const REASON_MAX_LENGTH: usize = 500;
@@ -155,13 +154,10 @@ pub fn problem_detail_or_hint(status: u16, body: &[u8]) -> String {
 
 /// `problemDetail`: the `detail` of an RFC 9457 problem body, else the whole body.
 pub fn problem_detail(body: &[u8]) -> String {
-    if let Ok(v) = serde_json::from_slice::<Value>(body)
-        && let Some(detail) = go_field(&v, "detail").and_then(Value::as_str)
-        && !detail.is_empty()
-    {
-        return detail.to_string();
+    match decode::detail(body) {
+        Some(detail) if !detail.is_empty() => detail,
+        _ => String::from_utf8_lossy(body).trim().to_string(),
     }
-    String::from_utf8_lossy(body).trim().to_string()
 }
 
 struct Api {
