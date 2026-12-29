@@ -4,6 +4,7 @@
 mod common;
 mod credentials;
 mod dns;
+mod force_status;
 mod list_deploy;
 mod maintenance;
 mod operator;
@@ -41,6 +42,7 @@ fn cluster() -> Command {
             }
         })
         .subcommand(list_deploy::deploy())
+        .subcommand(force_status::command())
         .subcommand(list_deploy::list())
         .subcommand(operator::command())
         .subcommand(profile::command())

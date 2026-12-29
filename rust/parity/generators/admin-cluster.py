@@ -173,6 +173,101 @@ case("operator update run failed execution", O + ["update", "-y", "-c", "-r", "5
                fx("GET", "/organization/org-1/cluster/op-2/deploymentHistoryV2", body=history("op-2", "exec-1", "DEPLOYMENT_ERROR"))])
 case("operator update request rejected", O + ["update", "-y", "-c"],
      fixtures=[fx("POST", "/cluster/operator/update/op-2", 412, body_raw="operator is disconnected")])
+# force-status
+FS_ID = "11111111-1111-1111-1111-111111111111"
+FS_PATH = "/cluster/" + FS_ID + "/forceStatus"
+FS = C + ["force-status", "--cluster-id", FS_ID]
+PROBLEM = {"Content-Type": "application/problem+json"}
+
+def fs_preview(**kw):
+    p = {"cluster_id": FS_ID, "cluster_name": "production", "organization_id": "22222222-2222-2222-2222-222222222222",
+         "organization_name": "my-org", "deployment_id": "33333333-3333-3333-3333-333333333333",
+         "current_status": "DEPLOYING", "desired_status": "RUNNING", "is_dry_run": False, "operation": "CLUSTER",
+         "is_cluster_deployed": True, "dispatched": True, "last_activity_at": "2026-12-29T07:00:00Z",
+         "allowed_after": "2026-12-29T08:10:00Z", "would_write": "FAILED", "replay_steps": [], "refusals": []}
+    p.update(kw)
+    return p
+
+def fs_result(written, steps=()):
+    return {"cluster_id": FS_ID, "organization_id": "22222222-2222-2222-2222-222222222222",
+            "deployment_id": "33333333-3333-3333-3333-333333333333", "previous_status": "DEPLOYING",
+            "status_written": written, "replayed_steps": list(steps)}
+
+def fs_problem(status, title, detail):
+    return {"type": "about:blank", "title": title, "status": status, "detail": detail, "instance": "/admin" + FS_PATH}
+
+def fs_get(status, body=None, query_status="FAILED", **kw):
+    return fx("GET", FS_PATH, status, body, query={"status": query_status}, **kw)
+
+FS_NO_CALL = {"exit": 1, "requests": []}
+FS_GET_ONLY = ["GET " + FS_PATH]
+FS_GET_POST = ["GET " + FS_PATH, "POST " + FS_PATH]
+FS_REASON = 'engine pod "OOM" <killed> & never finished, déploiement bloqué 🚀'
+case("force-status help", C + ["force-status", "--help"])
+case("force-status missing flags", C + ["force-status"])
+case("force-status args", FS + ["--status", "FAILED", "--reason", "x", "extra"])
+case("force-status bad uuid", C + ["force-status", "--cluster-id", "cluster-1", "--status", "FAILED", "--reason", "stuck"], expect=FS_NO_CALL)
+case("force-status uuid with a path", C + ["force-status", "--cluster-id", FS_ID + "/../x", "--status", "FAILED", "--reason", "stuck"], expect=FS_NO_CALL)
+case("force-status bad status", FS + ["--status", "failed", "--reason", "stuck"], expect=FS_NO_CALL)
+case("force-status empty reason", FS + ["--status", "FAILED", "--reason", ""], expect=FS_NO_CALL)
+case("force-status blank reason", FS + ["--status", "RUNNING", "--reason", "  \t "], expect=FS_NO_CALL)
+case("force-status long reason", FS + ["--status", "FAILED", "--reason", "é" * 501], expect=FS_NO_CALL)
+case("force-status multi-line reason", FS + ["--status", "FAILED", "--reason", "first line\nsecond line"], expect=FS_NO_CALL)
+case("force-status carriage return in reason", FS + ["--status", "FAILED", "--reason", "first\rsecond"], expect=FS_NO_CALL)
+case("force-status escape in reason", FS + ["--status", "FAILED", "--reason", "red \x1b[31mtext"], expect=FS_NO_CALL)
+case("force-status refused", FS + ["--status", "RUNNING", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], refusals=[
+         {"code": "RECENT_ACTIVITY", "message": "The latest deployment 3333... was active at 2026-12-29T07:55:00Z and may still be running: force its status after 2026-12-29T09:05:00Z."},
+         {"code": "RUNNING_NOT_DEPLOYING", "message": "The latest deployment is not deploying."}]), query_status="RUNNING")],
+     expect={"exit": 1, "stdout_contains": "- RECENT_ACTIVITY: The latest deployment", "requests": FS_GET_ONLY})
+case("force-status confirmation refused", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="no\n",
+     fixtures=[fs_get(200, fs_preview())], expect={"exit": 0, "requests": FS_GET_ONLY})
+case("force-status prompt eof", FS + ["--status", "FAILED", "--reason", "stuck"],
+     fixtures=[fs_get(200, fs_preview())], expect={"exit": 1, "requests": FS_GET_ONLY})
+case("force-status failed", FS + ["--status", "FAILED", "--reason", "  " + FS_REASON + " "], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+     expect={"exit": 0, "stdout_contains": "Next step: qovery admin cluster deploy -f ClusterId=" + FS_ID + " -f CurrentStatus=DEPLOYMENT_ERROR",
+             "requests": FS_GET_POST})
+case("force-status failed never deployed", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(is_cluster_deployed=False, dispatched=False, operation=None, current_status="WAITING_RUNNING")),
+               fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+     expect={"exit": 0, "stdout_contains": "delete-cluster-undeployed-in-error", "requests": FS_GET_POST})
+case("force-status failed stop error", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(desired_status="STOPPED", current_status="STOPPING", would_write="STOP_ERROR")),
+               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))])
+case("force-status running", FS + ["--status", "RUNNING", "--reason", "engine logs show the deployment succeeded"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], is_dry_run=True), query_status="RUNNING"),
+               fx("POST", FS_PATH, 200, fs_result("RUNNING", ["RELEASE_QUEUED_DEPLOYMENTS"]))],
+     expect={"exit": 0, "stdout_contains": "-f CurrentStatus=DEPLOYED", "requests": FS_GET_POST})
+case("force-status queued deployments not released", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"])), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+     expect={"exit": 0, "stdout_contains": "Warning: the queued environment deployments of this cluster were not released.", "requests": FS_GET_POST})
+case("force-status running never deployed", FS + ["--status", "RUNNING", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(is_cluster_deployed=False, would_write=None, refusals=[
+         {"code": "RUNNING_NEVER_DEPLOYED", "message": "The cluster was never deployed: force FAILED instead."}]), query_status="RUNNING")],
+     expect={"exit": 1, "requests": FS_GET_ONLY})
+case("force-status preview 404", FS + ["--status", "FAILED", "--reason", "stuck"],
+     fixtures=[fs_get(404, fs_problem(404, "Not Found", "Cluster " + FS_ID + " not found"), headers=PROBLEM)],
+     expect={"exit": 1, "stdout_contains": "force-status preview API returned 404 Not Found: Cluster " + FS_ID + " not found", "requests": FS_GET_ONLY})
+case("force-status preview 403", FS + ["--status", "FAILED", "--reason", "stuck"],
+     fixtures=[fs_get(403, body_raw="forbidden \n")], expect={"exit": 1, "requests": FS_GET_ONLY})
+case("force-status preview 401", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(401, {})])
+case("force-status post 400 rule", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 400, fs_problem(400, "Bad Request",
+         "The latest deployment 3333... is already in the final status RUNNING: deploy the cluster instead of forcing its status."), headers=PROBLEM)],
+     expect={"exit": 1, "requests": FS_GET_POST})
+case("force-status post 409", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 409, fs_problem(409, "Conflict", "The deployment changed: read the preview again."), headers=PROBLEM)],
+     expect={"exit": 1, "stdout_contains": "force-status API returned 409 Conflict: The deployment changed: read the preview again.", "requests": FS_GET_POST})
+case("force-status post 500 without detail", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 500, {"status": 500, "title": "Internal Server Error"}, headers=PROBLEM)],
+     expect={"exit": 1, "requests": FS_GET_POST})
+case("force-status no ADMIN_URL", FS + ["--status", "FAILED", "--reason", "stuck"], env={"ADMIN_URL": ""}, expect=FS_NO_CALL)
+case("force-status no token", FS + ["--status", "FAILED", "--reason", "stuck"], env={"QOVERY_CLI_ACCESS_TOKEN": ""}, context={"access_token": ""})
+case("force-status connection refused", FS + ["--status", "FAILED", "--reason", "stuck"], env={"ADMIN_URL": "http://127.0.0.1:1"})
+case("force-status admin url with path", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="no\n", env={"ADMIN_URL": "$MOCK/admin/"},
+     fixtures=[fx("GET", "/admin" + FS_PATH, 200, fs_preview(), query={"status": "FAILED"})],
+     expect={"exit": 0, "requests": ["GET /admin" + FS_PATH]})
 # profile
 P = C + ["profile"]
 PF = [fx("GET", "/organization/org-1/cluster", body=clusters(PROFILE_CLUSTER))]

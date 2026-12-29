@@ -1361,6 +1361,1130 @@
    ]
   },
   {
+   "name": "force-status help",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--help"
+   ]
+  },
+  {
+   "name": "force-status missing flags",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status"
+   ]
+  },
+  {
+   "name": "force-status args",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "x",
+    "extra"
+   ]
+  },
+  {
+   "name": "force-status bad uuid",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "cluster-1",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status uuid with a path",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111/../x",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status bad status",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "failed",
+    "--reason",
+    "stuck"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status empty reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    ""
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status blank reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "RUNNING",
+    "--reason",
+    "  \t "
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status long reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status multi-line reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "first line\nsecond line"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status carriage return in reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "first\rsecond"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status escape in reason",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "red \u001b[31mtext"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status refused",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "RUNNING",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "RUNNING",
+      "replay_steps": [
+       "RELEASE_QUEUED_DEPLOYMENTS"
+      ],
+      "refusals": [
+       {
+        "code": "RECENT_ACTIVITY",
+        "message": "The latest deployment 3333... was active at 2026-12-29T07:55:00Z and may still be running: force its status after 2026-12-29T09:05:00Z."
+       },
+       {
+        "code": "RUNNING_NOT_DEPLOYING",
+        "message": "The latest deployment is not deploying."
+       }
+      ]
+     },
+     "query": {
+      "status": "RUNNING"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "- RECENT_ACTIVITY: The latest deployment",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status confirmation refused",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "no\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status prompt eof",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status failed",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "  engine pod \"OOM\" <killed> & never finished, d\u00e9ploiement bloqu\u00e9 \ud83d\ude80 "
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "FAILED",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Next step: qovery admin cluster deploy -f ClusterId=11111111-1111-1111-1111-111111111111 -f CurrentStatus=DEPLOYMENT_ERROR",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status failed never deployed",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "WAITING_RUNNING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": null,
+      "is_cluster_deployed": false,
+      "dispatched": false,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "FAILED",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "delete-cluster-undeployed-in-error",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status failed stop error",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "STOPPING",
+      "desired_status": "STOPPED",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "STOP_ERROR",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "STOP_ERROR",
+      "replayed_steps": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "force-status running",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "RUNNING",
+    "--reason",
+    "engine logs show the deployment succeeded"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": true,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "RUNNING",
+      "replay_steps": [
+       "RELEASE_QUEUED_DEPLOYMENTS"
+      ],
+      "refusals": []
+     },
+     "query": {
+      "status": "RUNNING"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "RUNNING",
+      "replayed_steps": [
+       "RELEASE_QUEUED_DEPLOYMENTS"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "-f CurrentStatus=DEPLOYED",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status queued deployments not released",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [
+       "RELEASE_QUEUED_DEPLOYMENTS"
+      ],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "FAILED",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Warning: the queued environment deployments of this cluster were not released.",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status running never deployed",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "RUNNING",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": false,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": null,
+      "replay_steps": [],
+      "refusals": [
+       {
+        "code": "RUNNING_NEVER_DEPLOYED",
+        "message": "The cluster was never deployed: force FAILED instead."
+       }
+      ]
+     },
+     "query": {
+      "status": "RUNNING"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status preview 404",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 404,
+     "body": {
+      "type": "about:blank",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "Cluster 11111111-1111-1111-1111-111111111111 not found",
+      "instance": "/admin/cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+     },
+     "query": {
+      "status": "FAILED"
+     },
+     "headers": {
+      "Content-Type": "application/problem+json"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "force-status preview API returned 404 Not Found: Cluster 11111111-1111-1111-1111-111111111111 not found",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status preview 403",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 403,
+     "query": {
+      "status": "FAILED"
+     },
+     "body_raw": "forbidden \n"
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status preview 401",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 401,
+     "body": {},
+     "query": {
+      "status": "FAILED"
+     }
+    }
+   ]
+  },
+  {
+   "name": "force-status post 400 rule",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 400,
+     "body": {
+      "type": "about:blank",
+      "title": "Bad Request",
+      "status": 400,
+      "detail": "The latest deployment 3333... is already in the final status RUNNING: deploy the cluster instead of forcing its status.",
+      "instance": "/admin/cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+     },
+     "headers": {
+      "Content-Type": "application/problem+json"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status post 409",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 409,
+     "body": {
+      "type": "about:blank",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "The deployment changed: read the preview again.",
+      "instance": "/admin/cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+     },
+     "headers": {
+      "Content-Type": "application/problem+json"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "force-status API returned 409 Conflict: The deployment changed: read the preview again.",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status post 500 without detail",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 500,
+     "body": {
+      "status": 500,
+      "title": "Internal Server Error"
+     },
+     "headers": {
+      "Content-Type": "application/problem+json"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status no ADMIN_URL",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "env": {
+    "ADMIN_URL": ""
+   },
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status no token",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "env": {
+    "QOVERY_CLI_ACCESS_TOKEN": ""
+   },
+   "context": {
+    "access_token": ""
+   }
+  },
+  {
+   "name": "force-status connection refused",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "env": {
+    "ADMIN_URL": "http://127.0.0.1:1"
+   }
+  },
+  {
+   "name": "force-status admin url with path",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "no\n",
+   "env": {
+    "ADMIN_URL": "$MOCK/admin/"
+   },
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/admin/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /admin/cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
    "name": "profile group",
    "args": [
     "admin",
