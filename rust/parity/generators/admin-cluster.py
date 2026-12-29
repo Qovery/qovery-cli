@@ -211,6 +211,10 @@ case("force-status uuid with a path", C + ["force-status", "--cluster-id", FS_ID
 case("force-status bad status", FS + ["--status", "failed", "--reason", "stuck"], expect=FS_NO_CALL)
 case("force-status empty reason", FS + ["--status", "FAILED", "--reason", ""], expect=FS_NO_CALL)
 case("force-status blank reason", FS + ["--status", "RUNNING", "--reason", "  \t "], expect=FS_NO_CALL)
+case("force-status long reason in UTF-16 units", FS + ["--status", "FAILED", "--reason", "🚀" * 251],
+     expect={"exit": 1, "stdout_contains": "--reason is too long: 502 characters, at most 500", "requests": []})
+case("force-status longest reason in UTF-16 units", FS + ["--status", "FAILED", "--reason", "🚀" * 250], stdin="no\n",
+     fixtures=[fs_get(200, fs_preview())], expect={"exit": 0, "requests": FS_GET_ONLY})
 case("force-status long reason", FS + ["--status", "FAILED", "--reason", "é" * 501], expect=FS_NO_CALL)
 case("force-status multi-line reason", FS + ["--status", "FAILED", "--reason", "first line\nsecond line"], expect=FS_NO_CALL)
 case("force-status carriage return in reason", FS + ["--status", "FAILED", "--reason", "first\rsecond"], expect=FS_NO_CALL)
@@ -232,16 +236,33 @@ case("force-status failed never deployed", FS + ["--status", "FAILED", "--reason
      fixtures=[fs_get(200, fs_preview(is_cluster_deployed=False, dispatched=False, operation=None, current_status="WAITING_RUNNING")),
                fx("POST", FS_PATH, 200, fs_result("FAILED"))],
      expect={"exit": 0, "stdout_contains": "delete-cluster-undeployed-in-error", "requests": FS_GET_POST})
+FS_STOP_NEXT = ('Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "my-org" --cluster "production". '
+                "Don't deploy it: its last run was a stop.\n")
+FS_DELETE_NEXT = "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.\n"
 case("force-status failed stop error", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(desired_status="STOPPED", current_status="STOPPING", would_write="STOP_ERROR")),
-               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))])
+               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))],
+     expect={"exit": 0, "stdout_contains": "Steps run: none\n" + FS_STOP_NEXT, "requests": FS_GET_POST})
+case("force-status failed stop error queued deployments not released", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(desired_status="STOPPED", current_status="STOPPING", would_write="STOP_ERROR", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"])),
+               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))],
+     expect={"exit": 0, "stdout_contains": "Steps run: none\nWarning: the queued environment deployments of this cluster were not released.\n" + FS_STOP_NEXT,
+             "requests": FS_GET_POST})
+case("force-status failed delete error", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(desired_status="DELETED", current_status="DELETING", would_write="DELETE_ERROR")),
+               fx("POST", FS_PATH, 200, fs_result("DELETE_ERROR"))],
+     expect={"exit": 0, "stdout_contains": "Steps run: none\n" + FS_DELETE_NEXT, "requests": FS_GET_POST})
+case("force-status control characters in names", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(cluster_name="prod\x1b[2Juction", organization_name="my\x07-org\u009b", desired_status="STOPPED", would_write="STOP_ERROR")),
+               fx("POST", FS_PATH, 200, fs_result("STOP_ERROR"))],
+     expect={"exit": 0, "stdout_contains": '--organization "my-org" --cluster "prod[2Juction"', "requests": FS_GET_POST})
 case("force-status running", FS + ["--status", "RUNNING", "--reason", "engine logs show the deployment succeeded"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], is_dry_run=True), query_status="RUNNING"),
                fx("POST", FS_PATH, 200, fs_result("RUNNING", ["RELEASE_QUEUED_DEPLOYMENTS"]))],
-     expect={"exit": 0, "stdout_contains": "-f CurrentStatus=DEPLOYED", "requests": FS_GET_POST})
+     expect={"exit": 0, "stdout_contains": "Next step: qovery admin cluster deploy -f ClusterId=" + FS_ID + " -f CurrentStatus=DEPLOYED --disable-dry-run\n", "requests": FS_GET_POST})
 case("force-status queued deployments not released", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"])), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
-     expect={"exit": 0, "stdout_contains": "Warning: the queued environment deployments of this cluster were not released.", "requests": FS_GET_POST})
+     expect={"exit": 0, "stdout_contains": "Warning: the queued environment deployments of this cluster were not released. Deploying the cluster (next step) releases them.\n", "requests": FS_GET_POST})
 case("force-status running never deployed", FS + ["--status", "RUNNING", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(is_cluster_deployed=False, would_write=None, refusals=[
          {"code": "RUNNING_NEVER_DEPLOYED", "message": "The cluster was never deployed: force FAILED instead."}]), query_status="RUNNING")],
@@ -251,6 +272,10 @@ case("force-status preview 404", FS + ["--status", "FAILED", "--reason", "stuck"
      expect={"exit": 1, "stdout_contains": "force-status preview API returned 404 Not Found: Cluster " + FS_ID + " not found", "requests": FS_GET_ONLY})
 case("force-status preview 403", FS + ["--status", "FAILED", "--reason", "stuck"],
      fixtures=[fs_get(403, body_raw="forbidden \n")], expect={"exit": 1, "requests": FS_GET_ONLY})
+case("force-status preview 401 empty body", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(401, body_raw="")],
+     expect={"exit": 1, "stdout_contains": 'force-status preview API returned 401 Unauthorized: log in again with "qovery auth"', "requests": FS_GET_ONLY})
+case("force-status preview 403 empty body", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(403, body_raw="")],
+     expect={"exit": 1, "stdout_contains": "force-status preview API returned 403 Forbidden: this command needs a Qovery admin account", "requests": FS_GET_ONLY})
 case("force-status preview 401", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(401, {})])
 case("force-status post 400 rule", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 400, fs_problem(400, "Bad Request",

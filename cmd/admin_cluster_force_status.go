@@ -14,7 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/qovery/qovery-cli/utils"
 	"github.com/spf13/cobra"
@@ -30,7 +31,7 @@ var (
 	adminClusterForceStatusStatus    string
 	adminClusterForceStatusReason    string
 
-	uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	forceClusterStatusUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
 var adminClusterForceStatusCmd = &cobra.Command{
@@ -41,7 +42,8 @@ var adminClusterForceStatusCmd = &cobra.Command{
 The command first shows what q-core would do, and stops if q-core refuses to force the status.
 Otherwise it asks for confirmation, writes the status and prints the next step.
 
-Prefer --status FAILED, then redeploy the cluster with "qovery admin cluster deploy".
+Prefer --status FAILED. When the cluster was meant to run, redeploy it next with "qovery admin cluster deploy".
+When it was being stopped or deleted, FAILED writes STOP_ERROR or DELETE_ERROR: stop or delete it again, never deploy it.
 Force RUNNING only when the engine logs show that the deployment succeeded.
 
 The reason is required: one line, at most 500 characters.
@@ -84,7 +86,7 @@ type forceClusterStatusInput struct {
 
 // newForceClusterStatusInput applies q-core's rules locally, so a bad input makes no HTTP call.
 func newForceClusterStatusInput(clusterID string, status string, reason string) (forceClusterStatusInput, error) {
-	if !uuidPattern.MatchString(clusterID) {
+	if !forceClusterStatusUUIDPattern.MatchString(clusterID) {
 		return forceClusterStatusInput{}, fmt.Errorf("invalid --cluster-id %q: expected a UUID", clusterID)
 	}
 	if status != "RUNNING" && status != "FAILED" {
@@ -94,13 +96,22 @@ func newForceClusterStatusInput(clusterID string, status string, reason string) 
 	if reason == "" {
 		return forceClusterStatusInput{}, errors.New("--reason is required: say why the status is forced")
 	}
-	if length := utf8.RuneCountInString(reason); length > forceClusterStatusReasonMaxLength {
+	if length := utf16Length(reason); length > forceClusterStatusReasonMaxLength {
 		return forceClusterStatusInput{}, fmt.Errorf("--reason is too long: %d characters, at most %d", length, forceClusterStatusReasonMaxLength)
 	}
 	if strings.ContainsAny(reason, "\r\n\x1b") {
 		return forceClusterStatusInput{}, errors.New("--reason must be a single line, without CR, LF or ESC")
 	}
 	return forceClusterStatusInput{clusterID: clusterID, status: status, reason: reason}, nil
+}
+
+// utf16Length counts like Kotlin's String.length, which q-core checks the reason with.
+func utf16Length(text string) int {
+	length := 0
+	for _, r := range text {
+		length += utf16.RuneLen(r)
+	}
+	return length
 }
 
 type forceClusterStatusRefusal struct {
@@ -202,10 +213,26 @@ func (api forceClusterStatusAPI) call(ctx context.Context, operation string, met
 			operation:  operation,
 			statusCode: response.StatusCode,
 			status:     response.Status,
-			body:       problemDetail(responseBody),
+			body:       problemDetailOrHint(response.StatusCode, responseBody),
 		}
 	}
 	return json.Unmarshal(responseBody, decoded)
+}
+
+// problemDetailOrHint is problemDetail, or what to do when a 401 or 403 body says nothing.
+func problemDetailOrHint(statusCode int, body []byte) string {
+	detail := problemDetail(body)
+	if detail != "" {
+		return detail
+	}
+	switch statusCode {
+	case http.StatusUnauthorized:
+		return `log in again with "qovery auth"`
+	case http.StatusForbidden:
+		return "this command needs a Qovery admin account"
+	default:
+		return detail
+	}
 }
 
 // problemDetail returns the `detail` of an RFC 9457 problem body, else the whole body.
@@ -235,7 +262,7 @@ func forceClusterStatus(
 	if len(preview.Refusals) > 0 {
 		_, _ = fmt.Fprintln(out, "q-core refuses to force the status:")
 		for _, refusal := range preview.Refusals {
-			_, _ = fmt.Fprintf(out, "- %s: %s\n", refusal.Code, refusal.Message)
+			_, _ = fmt.Fprintf(out, "- %s: %s\n", withoutControlCharacters(refusal.Code), withoutControlCharacters(refusal.Message))
 		}
 		return fmt.Errorf("the status of cluster %s was not forced", input.clusterID)
 	}
@@ -257,17 +284,54 @@ func forceClusterStatus(
 	}
 	_, _ = fmt.Fprintf(out, "Status written: %s (was %s) on deployment %s\n", result.StatusWritten, result.PreviousStatus, result.DeploymentID)
 	_, _ = fmt.Fprintf(out, "Steps run: %s\n", stepsOrNone(result.ReplayedSteps))
+	nextStep, deploys := forceClusterStatusNextStep(input.clusterID, result.StatusWritten, preview)
 	if slices.Contains(preview.ReplaySteps, releaseQueuedDeploymentsStep) && !slices.Contains(result.ReplayedSteps, releaseQueuedDeploymentsStep) {
-		_, _ = fmt.Fprintln(out, "Warning: the queued environment deployments of this cluster were not released. Deploying the cluster (next step) releases them.")
+		warning := "Warning: the queued environment deployments of this cluster were not released."
+		if deploys {
+			warning += " Deploying the cluster (next step) releases them."
+		}
+		_, _ = fmt.Fprintln(out, warning)
 	}
-	_, _ = fmt.Fprintf(out, "Next step: qovery admin cluster deploy -f ClusterId=%s -f CurrentStatus=%s --disable-dry-run\n", input.clusterID, clusterStateOfDeploymentStatus(result.StatusWritten))
+	_, _ = fmt.Fprintln(out, nextStep)
 	return nil
+}
+
+// forceClusterStatusNextStep says whether the next step deploys the cluster: never after a stop or a
+// delete, since a deploy would undo what the customer asked for.
+func forceClusterStatusNextStep(clusterID string, statusWritten string, preview *forceClusterStatusPreview) (string, bool) {
+	switch statusWritten {
+	case "RUNNING", "FAILED":
+		currentStatus := "DEPLOYED"
+		if statusWritten == "FAILED" {
+			currentStatus = "DEPLOYMENT_ERROR"
+		}
+		return fmt.Sprintf("Next step: qovery admin cluster deploy -f ClusterId=%s -f CurrentStatus=%s --disable-dry-run", clusterID, currentStatus), true
+	case "STOP_ERROR":
+		return fmt.Sprintf(
+			"Next step: stop the cluster again, from the Console or with qovery cluster stop --organization %q --cluster %q. Don't deploy it: its last run was a stop.",
+			withoutControlCharacters(preview.OrganizationName), withoutControlCharacters(preview.ClusterName),
+		), false
+	case "DELETE_ERROR":
+		return "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.", false
+	default:
+		return fmt.Sprintf("Next step: check the cluster in the Console before any deploy: q-core wrote the status %s.", statusWritten), false
+	}
+}
+
+// withoutControlCharacters keeps customer-controlled names from moving the cursor or recoloring the terminal.
+func withoutControlCharacters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
 }
 
 func printForceClusterStatusPreview(out io.Writer, preview *forceClusterStatusPreview) {
 	lines := [][2]string{
-		{"Cluster:", fmt.Sprintf("%s (%s)", preview.ClusterName, preview.ClusterID)},
-		{"Organization:", fmt.Sprintf("%s (%s)", preview.OrganizationName, preview.OrganizationID)},
+		{"Cluster:", fmt.Sprintf("%s (%s)", withoutControlCharacters(preview.ClusterName), preview.ClusterID)},
+		{"Organization:", fmt.Sprintf("%s (%s)", withoutControlCharacters(preview.OrganizationName), preview.OrganizationID)},
 		{"Deployment:", preview.DeploymentID},
 		{"Current status:", preview.CurrentStatus},
 		{"Desired status:", preview.DesiredStatus},
@@ -282,18 +346,6 @@ func printForceClusterStatusPreview(out io.Writer, preview *forceClusterStatusPr
 	}
 	for _, line := range lines {
 		_, _ = fmt.Fprintf(out, "%-21s%s\n", line[0], line[1])
-	}
-}
-
-// clusterStateOfDeploymentStatus maps a status written to the CurrentStatus filter of `admin cluster deploy`.
-func clusterStateOfDeploymentStatus(status string) string {
-	switch status {
-	case "RUNNING":
-		return "DEPLOYED"
-	case "FAILED":
-		return "DEPLOYMENT_ERROR"
-	default:
-		return status
 	}
 }
 

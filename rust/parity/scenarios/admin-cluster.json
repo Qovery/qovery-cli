@@ -1483,6 +1483,74 @@
    }
   },
   {
+   "name": "force-status long reason in UTF-16 units",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80"
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "--reason is too long: 502 characters, at most 500",
+    "requests": []
+   }
+  },
+  {
+   "name": "force-status longest reason in UTF-16 units",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80"
+   ],
+   "stdin": "no\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "RUNNING",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "FAILED",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
    "name": "force-status long reason",
    "args": [
     "admin",
@@ -1894,7 +1962,209 @@
       "replayed_steps": []
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Steps run: none\nNext step: stop the cluster again, from the Console or with qovery cluster stop --organization \"my-org\" --cluster \"production\". Don't deploy it: its last run was a stop.\n",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status failed stop error queued deployments not released",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "STOPPING",
+      "desired_status": "STOPPED",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "STOP_ERROR",
+      "replay_steps": [
+       "RELEASE_QUEUED_DEPLOYMENTS"
+      ],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "STOP_ERROR",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Steps run: none\nWarning: the queued environment deployments of this cluster were not released.\nNext step: stop the cluster again, from the Console or with qovery cluster stop --organization \"my-org\" --cluster \"production\". Don't deploy it: its last run was a stop.\n",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status failed delete error",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "production",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my-org",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DELETING",
+      "desired_status": "DELETED",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "DELETE_ERROR",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "DELETE_ERROR",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Steps run: none\nNext step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.\n",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status control characters in names",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "cluster_name": "prod\u001b[2Juction",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "organization_name": "my\u0007-org\u009b",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "current_status": "DEPLOYING",
+      "desired_status": "STOPPED",
+      "is_dry_run": false,
+      "operation": "CLUSTER",
+      "is_cluster_deployed": true,
+      "dispatched": true,
+      "last_activity_at": "2026-12-29T07:00:00Z",
+      "allowed_after": "2026-12-29T08:10:00Z",
+      "would_write": "STOP_ERROR",
+      "replay_steps": [],
+      "refusals": []
+     },
+     "query": {
+      "status": "FAILED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 200,
+     "body": {
+      "cluster_id": "11111111-1111-1111-1111-111111111111",
+      "organization_id": "22222222-2222-2222-2222-222222222222",
+      "deployment_id": "33333333-3333-3333-3333-333333333333",
+      "previous_status": "DEPLOYING",
+      "status_written": "STOP_ERROR",
+      "replayed_steps": []
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "--organization \"my-org\" --cluster \"prod[2Juction\"",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
   },
   {
    "name": "force-status running",
@@ -1957,7 +2227,7 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "-f CurrentStatus=DEPLOYED",
+    "stdout_contains": "Next step: qovery admin cluster deploy -f ClusterId=11111111-1111-1111-1111-111111111111 -f CurrentStatus=DEPLOYED --disable-dry-run\n",
     "requests": [
      "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
      "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
@@ -2023,7 +2293,7 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "Warning: the queued environment deployments of this cluster were not released.",
+    "stdout_contains": "Warning: the queued environment deployments of this cluster were not released. Deploying the cluster (next step) releases them.\n",
     "requests": [
      "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus",
      "POST /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
@@ -2151,6 +2421,70 @@
    ],
    "expect": {
     "exit": 1,
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status preview 401 empty body",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 401,
+     "query": {
+      "status": "FAILED"
+     },
+     "body_raw": ""
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "force-status preview API returned 401 Unauthorized: log in again with \"qovery auth\"",
+    "requests": [
+     "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
+    ]
+   }
+  },
+  {
+   "name": "force-status preview 403 empty body",
+   "args": [
+    "admin",
+    "cluster",
+    "force-status",
+    "--cluster-id",
+    "11111111-1111-1111-1111-111111111111",
+    "--status",
+    "FAILED",
+    "--reason",
+    "stuck"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/cluster/11111111-1111-1111-1111-111111111111/forceStatus",
+     "status": 403,
+     "query": {
+      "status": "FAILED"
+     },
+     "body_raw": ""
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "force-status preview API returned 403 Forbidden: this command needs a Qovery admin account",
     "requests": [
      "GET /cluster/11111111-1111-1111-1111-111111111111/forceStatus"
     ]

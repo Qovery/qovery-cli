@@ -15,7 +15,8 @@ const LONG: &str = r#"Force the status of the latest deployment of a cluster stu
 The command first shows what q-core would do, and stops if q-core refuses to force the status.
 Otherwise it asks for confirmation, writes the status and prints the next step.
 
-Prefer --status FAILED, then redeploy the cluster with "qovery admin cluster deploy".
+Prefer --status FAILED. When the cluster was meant to run, redeploy it next with "qovery admin cluster deploy".
+When it was being stopped or deleted, FAILED writes STOP_ERROR or DELETE_ERROR: stop or delete it again, never deploy it.
 Force RUNNING only when the engine logs show that the deployment succeeded.
 
 The reason is required: one line, at most 500 characters.
@@ -81,7 +82,8 @@ pub fn new_input(cluster_id: &str, status: &str, reason: &str) -> Result<Input, 
     if reason.is_empty() {
         return Err("--reason is required: say why the status is forced".to_string());
     }
-    let length = reason.chars().count();
+    // Kotlin's String.length, which q-core checks the reason with
+    let length = reason.encode_utf16().count();
     if length > REASON_MAX_LENGTH {
         return Err(format!(
             "--reason is too long: {length} characters, at most {REASON_MAX_LENGTH}"
@@ -214,6 +216,17 @@ struct ForceRequest<'a> {
     reason: &'a str,
 }
 
+/// `problemDetailOrHint`: [`problem_detail`], or what to do when a 401 or 403 body says nothing.
+pub fn problem_detail_or_hint(status: u16, body: &[u8]) -> String {
+    let detail = problem_detail(body);
+    match status {
+        _ if !detail.is_empty() => detail,
+        401 => r#"log in again with "qovery auth""#.to_string(),
+        403 => "this command needs a Qovery admin account".to_string(),
+        _ => detail,
+    }
+}
+
 /// `problemDetail`: the `detail` of an RFC 9457 problem body, else the whole body.
 pub fn problem_detail(body: &[u8]) -> String {
     if let Ok(v) = serde_json::from_slice::<Value>(body)
@@ -259,7 +272,7 @@ impl Api {
             return Err(format!(
                 "{operation} returned {}: {}",
                 res.status_line(),
-                problem_detail(body)
+                problem_detail_or_hint(res.status, body)
             ));
         }
         Ok(res)
@@ -306,13 +319,47 @@ fn steps_or_none(steps: &[String]) -> String {
     }
 }
 
-/// `clusterStateOfDeploymentStatus`: the `CurrentStatus` filter of `admin cluster deploy` for a status written.
-pub fn cluster_state_of_deployment_status(status: &str) -> &str {
-    match status {
-        "RUNNING" => "DEPLOYED",
-        "FAILED" => "DEPLOYMENT_ERROR",
-        other => other,
+/// `forceClusterStatusNextStep`: the next step, and whether it deploys the cluster. Never after a stop or a
+/// delete, since a deploy would undo what the customer asked for.
+pub fn next_step(cluster_id: &str, status_written: &str, p: &Preview) -> (String, bool) {
+    match status_written {
+        "RUNNING" | "FAILED" => {
+            let current_status = if status_written == "FAILED" {
+                "DEPLOYMENT_ERROR"
+            } else {
+                "DEPLOYED"
+            };
+            (
+                format!(
+                    "Next step: qovery admin cluster deploy -f ClusterId={cluster_id} -f CurrentStatus={current_status} --disable-dry-run"
+                ),
+                true,
+            )
+        }
+        "STOP_ERROR" => (
+            format!(
+                "Next step: stop the cluster again, from the Console or with qovery cluster stop --organization {} --cluster {}. Don't deploy it: its last run was a stop.",
+                quote(&without_control_characters(&p.organization_name)),
+                quote(&without_control_characters(&p.cluster_name))
+            ),
+            false,
+        ),
+        "DELETE_ERROR" => (
+            "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.".to_string(),
+            false,
+        ),
+        other => (
+            format!(
+                "Next step: check the cluster in the Console before any deploy: q-core wrote the status {other}."
+            ),
+            false,
+        ),
     }
+}
+
+/// `withoutControlCharacters`: keeps customer-controlled names from moving the cursor or recoloring the terminal.
+pub fn without_control_characters(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 fn line(label: &str, value: &str) -> String {
@@ -324,11 +371,19 @@ pub fn preview_lines(p: &Preview) -> Vec<String> {
     vec![
         line(
             "Cluster:",
-            &format!("{} ({})", p.cluster_name, p.cluster_id),
+            &format!(
+                "{} ({})",
+                without_control_characters(&p.cluster_name),
+                p.cluster_id
+            ),
         ),
         line(
             "Organization:",
-            &format!("{} ({})", p.organization_name, p.organization_id),
+            &format!(
+                "{} ({})",
+                without_control_characters(&p.organization_name),
+                p.organization_id
+            ),
         ),
         line("Deployment:", &p.deployment_id),
         line("Current status:", &p.current_status),
@@ -355,7 +410,11 @@ fn force_cluster_status(api: &Api, input: &Input) -> Result<(), String> {
     if !preview.refusals.is_empty() {
         out("q-core refuses to force the status:".to_string());
         for refusal in &preview.refusals {
-            out(format!("- {}: {}", refusal.code, refusal.message));
+            out(format!(
+                "- {}: {}",
+                without_control_characters(&refusal.code),
+                without_control_characters(&refusal.message)
+            ));
         }
         return Err(format!(
             "the status of cluster {} was not forced",
@@ -386,15 +445,18 @@ fn force_cluster_status(api: &Api, input: &Input) -> Result<(), String> {
         "Steps run: {}",
         steps_or_none(&result.replayed_steps)
     ));
+    let (next, deploys) = next_step(&input.cluster_id, &result.status_written, &preview);
     let released = |steps: &[String]| steps.iter().any(|s| s == RELEASE_QUEUED_DEPLOYMENTS_STEP);
     if released(&preview.replay_steps) && !released(&result.replayed_steps) {
-        out("Warning: the queued environment deployments of this cluster were not released. Deploying the cluster (next step) releases them.".to_string());
+        let mut warning =
+            "Warning: the queued environment deployments of this cluster were not released."
+                .to_string();
+        if deploys {
+            warning.push_str(" Deploying the cluster (next step) releases them.");
+        }
+        out(warning);
     }
-    out(format!(
-        "Next step: qovery admin cluster deploy -f ClusterId={} -f CurrentStatus={} --disable-dry-run",
-        input.cluster_id,
-        cluster_state_of_deployment_status(&result.status_written)
-    ));
+    out(next);
     Ok(())
 }
 
@@ -427,6 +489,7 @@ mod tests {
     fn new_input_refuses_bad_input() {
         let long = "é".repeat(501);
         let with_path = format!("{CLUSTER_ID}/../x");
+        let astral = "🚀".repeat(251);
         let cases: &[(&str, &str, &str, &str)] = &[
             (
                 "cluster-1",
@@ -449,6 +512,12 @@ mod tests {
                 "FAILED",
                 &long,
                 "--reason is too long: 501 characters, at most 500",
+            ),
+            (
+                CLUSTER_ID,
+                "FAILED",
+                &astral,
+                "--reason is too long: 502 characters, at most 500",
             ),
             (
                 CLUSTER_ID,
@@ -477,12 +546,13 @@ mod tests {
 
     #[test]
     fn new_input_trims_the_reason() {
-        let reason = "é".repeat(500);
-        for status in ["RUNNING", "FAILED"] {
-            let input =
-                new_input(&CLUSTER_ID.to_uppercase(), status, &format!("  {reason}\n")).unwrap();
-            assert_eq!(input.status, status);
-            assert_eq!(input.reason, reason);
+        for reason in ["é".repeat(500), "🚀".repeat(250)] {
+            for status in ["RUNNING", "FAILED"] {
+                let input = new_input(&CLUSTER_ID.to_uppercase(), status, &format!("  {reason}\n"))
+                    .unwrap();
+                assert_eq!(input.status, status);
+                assert_eq!(input.reason, reason);
+            }
         }
     }
 
@@ -525,15 +595,67 @@ mod tests {
     }
 
     #[test]
-    fn cluster_states() {
-        assert_eq!(cluster_state_of_deployment_status("RUNNING"), "DEPLOYED");
+    fn next_steps() {
+        let preview = Preview {
+            cluster_name: "prod\x1b[2Juction".to_string(),
+            organization_name: "acme".to_string(),
+            ..Preview::default()
+        };
+        let cases = [
+            (
+                "RUNNING",
+                "Next step: qovery admin cluster deploy -f ClusterId=c -f CurrentStatus=DEPLOYED --disable-dry-run",
+                true,
+            ),
+            (
+                "FAILED",
+                "Next step: qovery admin cluster deploy -f ClusterId=c -f CurrentStatus=DEPLOYMENT_ERROR --disable-dry-run",
+                true,
+            ),
+            (
+                "STOP_ERROR",
+                r#"Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "acme" --cluster "prod[2Juction". Don't deploy it: its last run was a stop."#,
+                false,
+            ),
+            (
+                "DELETE_ERROR",
+                "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.",
+                false,
+            ),
+            (
+                "CANCELED",
+                "Next step: check the cluster in the Console before any deploy: q-core wrote the status CANCELED.",
+                false,
+            ),
+        ];
+        for (status, line, deploys) in cases {
+            assert_eq!(
+                next_step("c", status, &preview),
+                (line.to_string(), deploys),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn hints_for_empty_401_and_403() {
         assert_eq!(
-            cluster_state_of_deployment_status("FAILED"),
-            "DEPLOYMENT_ERROR"
+            problem_detail_or_hint(401, b""),
+            r#"log in again with "qovery auth""#
         );
         assert_eq!(
-            cluster_state_of_deployment_status("STOP_ERROR"),
-            "STOP_ERROR"
+            problem_detail_or_hint(403, b" "),
+            "this command needs a Qovery admin account"
+        );
+        assert_eq!(problem_detail_or_hint(403, b"denied"), "denied");
+        assert_eq!(problem_detail_or_hint(404, b""), "");
+    }
+
+    #[test]
+    fn control_characters_are_stripped() {
+        assert_eq!(
+            without_control_characters("ac\u{7}me\u{9b}\x1b[31m"),
+            "acme[31m"
         );
     }
 }

@@ -120,6 +120,7 @@ func TestNewForceClusterStatusInputRefusesBadInput(t *testing.T) {
 		{"empty reason", forceStatusClusterID, "FAILED", "", "--reason is required"},
 		{"blank reason", forceStatusClusterID, "RUNNING", " \t ", "--reason is required"},
 		{"long reason", forceStatusClusterID, "FAILED", strings.Repeat("é", 501), "--reason is too long: 501 characters, at most 500"},
+		{"long reason in UTF-16 units", forceStatusClusterID, "FAILED", strings.Repeat("🚀", 251), "--reason is too long: 502 characters, at most 500"},
 		{"line feed", forceStatusClusterID, "FAILED", "first\nsecond", "--reason must be a single line"},
 		{"carriage return", forceStatusClusterID, "FAILED", "first\rsecond", "--reason must be a single line"},
 		{"escape", forceStatusClusterID, "FAILED", "red \x1b[31m", "--reason must be a single line"},
@@ -136,12 +137,14 @@ func TestNewForceClusterStatusInputRefusesBadInput(t *testing.T) {
 
 func TestNewForceClusterStatusInputTrimsTheReason(t *testing.T) {
 	for _, status := range []string{"RUNNING", "FAILED"} {
-		input, err := newForceClusterStatusInput(strings.ToUpper(forceStatusClusterID), status, "  "+strings.Repeat("é", 500)+"\n")
-		if err != nil {
-			t.Fatalf("%s: %v", status, err)
-		}
-		if input.status != status || input.reason != strings.Repeat("é", 500) {
-			t.Fatalf("unexpected input %#v", input)
+		for _, reason := range []string{strings.Repeat("é", 500), strings.Repeat("🚀", 250)} {
+			input, err := newForceClusterStatusInput(strings.ToUpper(forceStatusClusterID), status, "  "+reason+"\n")
+			if err != nil {
+				t.Fatalf("%s: %v", status, err)
+			}
+			if input.status != status || input.reason != reason {
+				t.Fatalf("unexpected input %#v", input)
+			}
 		}
 	}
 }
@@ -276,6 +279,9 @@ func TestForceClusterStatusSurfacesTheServerMessage(t *testing.T) {
 	}{
 		{"preview 404 problem", http.StatusNotFound, `{"detail": "Cluster not found"}`, http.StatusOK, "{}", "force-status preview API returned 404 Not Found: Cluster not found"},
 		{"preview 403 plain body", http.StatusForbidden, " forbidden \n", http.StatusOK, "{}", "force-status preview API returned 403 Forbidden: forbidden"},
+		{"preview 403 empty body", http.StatusForbidden, "", http.StatusOK, "{}", "force-status preview API returned 403 Forbidden: this command needs a Qovery admin account"},
+		{"preview 401 empty body", http.StatusUnauthorized, "", http.StatusOK, "{}", `force-status preview API returned 401 Unauthorized: log in again with "qovery auth"`},
+		{"post 404 empty body", http.StatusOK, fmt.Sprintf(forceStatusPreviewBody, true, "[]"), http.StatusNotFound, "", "force-status API returned 404 Not Found: "},
 		{"post 409 problem", http.StatusOK, fmt.Sprintf(forceStatusPreviewBody, true, "[]"), http.StatusConflict, problem, "force-status API returned 409 Conflict: The deployment changed: read the preview again."},
 		{"post 500 problem without detail", http.StatusOK, fmt.Sprintf(forceStatusPreviewBody, true, "[]"), http.StatusInternalServerError, `{"status": 500}`, `force-status API returned 500 Internal Server Error: {"status": 500}`},
 	}
@@ -323,5 +329,56 @@ func TestForceClusterStatusWarnsWhenQueuedDeploymentsWereNotReleased(t *testing.
 				t.Fatalf("missing the next step:\n%s", out.String())
 			}
 		})
+	}
+}
+
+func TestForceClusterStatusNextStepNeverDeploysAStopOrADelete(t *testing.T) {
+	deployCommand := "qovery admin cluster deploy"
+	cases := []struct {
+		statusWritten string
+		nextStep      string
+	}{
+		{"RUNNING", "Next step: qovery admin cluster deploy -f ClusterId=" + forceStatusClusterID + " -f CurrentStatus=DEPLOYED --disable-dry-run\n"},
+		{"FAILED", "Next step: qovery admin cluster deploy -f ClusterId=" + forceStatusClusterID + " -f CurrentStatus=DEPLOYMENT_ERROR --disable-dry-run\n"},
+		{"STOP_ERROR", `Next step: stop the cluster again, from the Console or with qovery cluster stop --organization "acme" --cluster "production". Don't deploy it: its last run was a stop.` + "\n"},
+		{"DELETE_ERROR", "Next step: delete the cluster again, from the Console. Don't deploy it: its last run was a delete.\n"},
+		{"CANCELED", "Next step: check the cluster in the Console before any deploy: q-core wrote the status CANCELED.\n"},
+	}
+	previewWithRelease := strings.Replace(fmt.Sprintf(forceStatusPreviewBody, true, "[]"), `"replay_steps": []`, `"replay_steps": ["RELEASE_QUEUED_DEPLOYMENTS"]`, 1)
+	for _, testCase := range cases {
+		t.Run(testCase.statusWritten, func(t *testing.T) {
+			result := `{"deployment_id": "33333333-3333-3333-3333-333333333333", "previous_status": "STOPPING", "status_written": "` + testCase.statusWritten + `", "replayed_steps": []}`
+			_, api := newForceStatusTestServer(t, http.StatusOK, previewWithRelease, http.StatusOK, result)
+			var out bytes.Buffer
+
+			if err := forceClusterStatus(context.Background(), api, mustForceStatusInput(t, "FAILED", "stuck"), &out, func() bool { return true }); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(out.String(), testCase.nextStep) {
+				t.Fatalf("expected the next step %q, got:\n%s", testCase.nextStep, out.String())
+			}
+			afterConfirmation := out.String()[strings.Index(out.String(), "Status written:"):]
+			deploys := strings.HasPrefix(testCase.nextStep, "Next step: "+deployCommand)
+			if strings.Contains(afterConfirmation, "Deploying the cluster") != deploys || strings.Contains(afterConfirmation, deployCommand) != deploys {
+				t.Fatalf("the output after the force must point at a deploy only for RUNNING and FAILED:\n%s", afterConfirmation)
+			}
+		})
+	}
+}
+
+func TestForceClusterStatusStripsControlCharactersFromNames(t *testing.T) {
+	preview := strings.NewReplacer(`"production"`, `"prod\u001b[2Juction"`, `"acme"`, `"ac\u0007me\u009b"`).Replace(fmt.Sprintf(forceStatusPreviewBody, true, `[{"code": "RECENT_ACTIVITY", "message": "still\u001b[31m running"}]`))
+	_, api := newForceStatusTestServer(t, http.StatusOK, preview, http.StatusOK, "{}")
+	var out bytes.Buffer
+
+	_ = forceClusterStatus(context.Background(), api, mustForceStatusInput(t, "FAILED", "stuck"), &out, func() bool { return true })
+	output := out.String()
+	if strings.ContainsAny(output, "\x1b\x07\u009b") {
+		t.Fatalf("control characters reached the terminal: %q", output)
+	}
+	for _, expected := range []string{"Cluster:             prod[2Juction (", "Organization:        acme (", "- RECENT_ACTIVITY: still[31m running\n"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("missing %q in output:\n%s", expected, output)
+		}
 	}
 }
