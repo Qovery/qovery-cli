@@ -216,9 +216,13 @@ case("force-status long reason in UTF-16 units", FS + ["--status", "FAILED", "--
 case("force-status longest reason in UTF-16 units", FS + ["--status", "FAILED", "--reason", "🚀" * 250], stdin="no\n",
      fixtures=[fs_get(200, fs_preview())], expect={"exit": 0, "requests": FS_GET_ONLY})
 case("force-status long reason", FS + ["--status", "FAILED", "--reason", "é" * 501], expect=FS_NO_CALL)
-case("force-status multi-line reason", FS + ["--status", "FAILED", "--reason", "first line\nsecond line"], expect=FS_NO_CALL)
-case("force-status carriage return in reason", FS + ["--status", "FAILED", "--reason", "first\rsecond"], expect=FS_NO_CALL)
-case("force-status escape in reason", FS + ["--status", "FAILED", "--reason", "red \x1b[31mtext"], expect=FS_NO_CALL)
+FS_HIDDEN_REASON = {**FS_NO_CALL, "stdout_contains": "--reason must be one line, without control or hidden characters\n"}
+case("force-status multi-line reason", FS + ["--status", "FAILED", "--reason", "first line\nsecond line"], expect=FS_HIDDEN_REASON)
+case("force-status carriage return in reason", FS + ["--status", "FAILED", "--reason", "first\rsecond"], expect=FS_HIDDEN_REASON)
+case("force-status escape in reason", FS + ["--status", "FAILED", "--reason", "red \x1b[31mtext"], expect=FS_HIDDEN_REASON)
+for name, char in [("tab", "\t"), ("delete", "\x7f"), ("C1 control", "\u009b"), ("zero-width space", "\u200b"), ("bidi override", "\u202e"),
+                   ("word joiner", "\u2060"), ("bidi isolate", "\u2066"), ("byte order mark", "\ufeff")]:
+    case("force-status " + name + " in reason", FS + ["--status", "FAILED", "--reason", "stuck" + char + "cluster"], expect=FS_HIDDEN_REASON)
 case("force-status refused", FS + ["--status", "RUNNING", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview(would_write="RUNNING", replay_steps=["RELEASE_QUEUED_DEPLOYMENTS"], refusals=[
          {"code": "RECENT_ACTIVITY", "message": "The latest deployment 3333... was active at 2026-12-29T07:55:00Z and may still be running: force its status after 2026-12-29T09:05:00Z."},
@@ -277,7 +281,49 @@ case("force-status preview 401 empty body", FS + ["--status", "FAILED", "--reaso
      expect={"exit": 1, "stdout_contains": 'force-status preview API returned 401 Unauthorized: log in again with "qovery auth"', "requests": FS_GET_ONLY})
 case("force-status preview 403 empty body", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(403, body_raw="")],
      expect={"exit": 1, "stdout_contains": "force-status preview API returned 403 Forbidden: this command needs a Qovery admin account", "requests": FS_GET_ONLY})
-case("force-status preview 401", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(401, {})])
+case("force-status preview 401", FS + ["--status", "FAILED", "--reason", "stuck"], fixtures=[fs_get(401, {})],
+     expect={"exit": 1, "stdout_contains": "force-status preview API returned 401 Unauthorized: {}\n", "requests": FS_GET_ONLY})
+for name, body, error in [
+        ("array", [], "array into Go value of type cmd.forceClusterStatusPreview"),
+        ("string", "text", "string into Go value of type cmd.forceClusterStatusPreview"),
+        ("refusals string", fs_preview(refusals="none"),
+         "string into Go struct field forceClusterStatusPreview.refusals of type []cmd.forceClusterStatusRefusal"),
+        ("refusal string", fs_preview(refusals=["none"]),
+         "string into forceClusterStatusPreview.refusals.0 of type cmd.forceClusterStatusRefusal"),
+        ("refusal code number", fs_preview(refusals=[{"code": 1}]),
+         "number into Go struct field forceClusterStatusPreview.refusals.0.code of type string"),
+        ("is_cluster_deployed string", fs_preview(is_cluster_deployed="false"),
+         "string into Go struct field forceClusterStatusPreview.is_cluster_deployed of type bool"),
+        ("cluster_name number", fs_preview(cluster_name=1),
+         "number into Go struct field forceClusterStatusPreview.cluster_name of type string"),
+        ("replay_steps number", fs_preview(replay_steps=[1]),
+         "number into forceClusterStatusPreview.replay_steps.0 of type string")]:
+    case("force-status malformed preview " + name, FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+         fixtures=[fs_get(200, body), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+         expect={"exit": 1, "stdout_contains": "json: cannot unmarshal " + error + "\n", "requests": FS_GET_ONLY})
+case("force-status malformed preview html", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, body_raw="<html></html>"), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+     expect={"exit": 1, "stdout_contains": "invalid character '<' looking for beginning of value\n", "requests": FS_GET_ONLY})
+case("force-status malformed result array", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 200, [])],
+     expect={"exit": 1, "stdout_contains": "json: cannot unmarshal array into Go value of type cmd.forceClusterStatusResult\n", "requests": FS_GET_POST})
+case("force-status malformed result cluster_id number", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 200, {**fs_result("FAILED"), "cluster_id": 1})],
+     expect={"exit": 1, "stdout_contains": "json: cannot unmarshal number into Go struct field forceClusterStatusResult.cluster_id of type string\n",
+             "requests": FS_GET_POST})
+FS_BODY_LIMIT = 1 << 20
+case("force-status preview of 1 MiB", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="no\n",
+     fixtures=[fs_get(200, fs_preview(), leading_spaces=FS_BODY_LIMIT - len(json.dumps(fs_preview())))],
+     expect={"exit": 0, "stdout_contains": "Exiting: Validation failed\n", "requests": FS_GET_ONLY})
+case("force-status preview past 1 MiB", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview(), leading_spaces=FS_BODY_LIMIT), fx("POST", FS_PATH, 200, fs_result("FAILED"))],
+     expect={"exit": 1, "stdout_contains": "unexpected end of JSON input\n", "requests": FS_GET_ONLY})
+case("force-status result past 1 MiB", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
+     fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 200, fs_result("FAILED"), leading_spaces=FS_BODY_LIMIT)],
+     expect={"exit": 1, "stdout_contains": "unexpected end of JSON input\n", "requests": FS_GET_POST})
+case("force-status error past 1 MiB", FS + ["--status", "FAILED", "--reason", "stuck"],
+     fixtures=[fs_get(403, body_raw="denied", leading_spaces=FS_BODY_LIMIT)],
+     expect={"exit": 1, "stdout_contains": "force-status preview API returned 403 Forbidden: this command needs a Qovery admin account\n", "requests": FS_GET_ONLY})
 case("force-status post 400 rule", FS + ["--status", "FAILED", "--reason", "stuck"], stdin="yes\n",
      fixtures=[fs_get(200, fs_preview()), fx("POST", FS_PATH, 400, fs_problem(400, "Bad Request",
          "The latest deployment 3333... is already in the final status RUNNING: deploy the cluster instead of forcing its status."), headers=PROBLEM)],

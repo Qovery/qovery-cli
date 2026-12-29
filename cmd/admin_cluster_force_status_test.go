@@ -121,9 +121,12 @@ func TestNewForceClusterStatusInputRefusesBadInput(t *testing.T) {
 		{"blank reason", forceStatusClusterID, "RUNNING", " \t ", "--reason is required"},
 		{"long reason", forceStatusClusterID, "FAILED", strings.Repeat("é", 501), "--reason is too long: 501 characters, at most 500"},
 		{"long reason in UTF-16 units", forceStatusClusterID, "FAILED", strings.Repeat("🚀", 251), "--reason is too long: 502 characters, at most 500"},
-		{"line feed", forceStatusClusterID, "FAILED", "first\nsecond", "--reason must be a single line"},
-		{"carriage return", forceStatusClusterID, "FAILED", "first\rsecond", "--reason must be a single line"},
-		{"escape", forceStatusClusterID, "FAILED", "red \x1b[31m", "--reason must be a single line"},
+		{"line feed", forceStatusClusterID, "FAILED", "first\nsecond", "--reason must be one line"},
+		{"carriage return", forceStatusClusterID, "FAILED", "first\rsecond", "--reason must be one line"},
+		{"escape", forceStatusClusterID, "FAILED", "red \x1b[31m", "--reason must be one line"},
+		{"tab", forceStatusClusterID, "RUNNING", "first\tsecond", "without control or hidden characters"},
+		{"bidi override", forceStatusClusterID, "FAILED", "stuck \u202egnp.exe", "without control or hidden characters"},
+		{"only a zero-width space", forceStatusClusterID, "FAILED", "\u200b", "without control or hidden characters"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -145,6 +148,23 @@ func TestNewForceClusterStatusInputTrimsTheReason(t *testing.T) {
 			if input.status != status || input.reason != reason {
 				t.Fatalf("unexpected input %#v", input)
 			}
+		}
+	}
+}
+
+func TestNewForceClusterStatusInputRefusesEveryHiddenCharacter(t *testing.T) {
+	ranges := [][2]rune{{0x00, 0x1F}, {0x7F, 0x9F}, {0x200B, 0x200F}, {0x202A, 0x202E}, {0x2060, 0x2064}, {0x2066, 0x2069}, {0xFEFF, 0xFEFF}}
+	for _, bounds := range ranges {
+		for r := bounds[0]; r <= bounds[1]; r++ {
+			_, err := newForceClusterStatusInput(forceStatusClusterID, "FAILED", "stuck"+string(r)+"cluster")
+			if err == nil || err.Error() != "--reason must be one line, without control or hidden characters" {
+				t.Errorf("U+%04X must be refused, got %v", r, err)
+			}
+		}
+	}
+	for _, r := range []rune{' ', '~', 0xA0, 'é', 0x200A, 0x2010, 0x202F, 0x205F, 0x2065, 0x206A, 0x1F680} {
+		if _, err := newForceClusterStatusInput(forceStatusClusterID, "FAILED", "stuck"+string(r)+"cluster"); err != nil {
+			t.Errorf("U+%04X must be accepted, got %v", r, err)
 		}
 	}
 }
@@ -380,6 +400,135 @@ func TestForceClusterStatusStripsHiddenCharactersFromNames(t *testing.T) {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("missing %q in output:\n%s", expected, output)
 		}
+	}
+}
+
+type forceStatusTransport struct {
+	previewStatus int
+	previewBody   string
+	postBody      string
+	methods       []string
+}
+
+func (transport *forceStatusTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	transport.methods = append(transport.methods, request.Method)
+	status, body := transport.previewStatus, transport.previewBody
+	if request.Method == http.MethodPost {
+		status, body = http.StatusOK, transport.postBody
+	}
+	return &http.Response{
+		StatusCode: status,
+		Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    request,
+	}, nil
+}
+
+func runForceStatus(t *testing.T, transport *forceStatusTransport) (confirmed bool, err error) {
+	t.Helper()
+	api := forceClusterStatusAPI{adminURL: "http://admin.invalid", authorization: "Bearer secret-token", httpClient: &http.Client{Transport: transport}}
+	err = forceClusterStatus(context.Background(), api, mustForceStatusInput(t, "FAILED", "stuck"), io.Discard, func() bool {
+		confirmed = true
+		return true
+	})
+	return confirmed, err
+}
+
+func TestForceClusterStatusStopsOnAMalformedPreview(t *testing.T) {
+	cases := []struct {
+		body  string
+		error string
+	}{
+		{`<html>`, "invalid character '<' looking for beginning of value"},
+		{`{"cluster_name": "prod`, "unexpected end of JSON input"},
+		{`[]`, "json: cannot unmarshal array into Go value of type cmd.forceClusterStatusPreview"},
+		{`"text"`, "json: cannot unmarshal string into Go value of type cmd.forceClusterStatusPreview"},
+		{`42`, "json: cannot unmarshal number into Go value of type cmd.forceClusterStatusPreview"},
+		{`true`, "json: cannot unmarshal bool into Go value of type cmd.forceClusterStatusPreview"},
+		{`{"refusals": "none"}`, "json: cannot unmarshal string into Go struct field forceClusterStatusPreview.refusals of type []cmd.forceClusterStatusRefusal"},
+		{`{"refusals": {}}`, "json: cannot unmarshal object into Go struct field forceClusterStatusPreview.refusals of type []cmd.forceClusterStatusRefusal"},
+		{`{"refusals": [null, "x"]}`, "json: cannot unmarshal string into forceClusterStatusPreview.refusals.1 of type cmd.forceClusterStatusRefusal"},
+		{`{"refusals": [{"code": 1}]}`, "json: cannot unmarshal number into Go struct field forceClusterStatusPreview.refusals.0.code of type string"},
+		{`{"refusals": [{"message": []}]}`, "json: cannot unmarshal array into Go struct field forceClusterStatusPreview.refusals.0.message of type string"},
+		{`{"is_cluster_deployed": "false"}`, "json: cannot unmarshal string into Go struct field forceClusterStatusPreview.is_cluster_deployed of type bool"},
+		{`{"is_dry_run": 0}`, "json: cannot unmarshal number into Go struct field forceClusterStatusPreview.is_dry_run of type bool"},
+		{`{"dispatched": {}}`, "json: cannot unmarshal object into Go struct field forceClusterStatusPreview.dispatched of type bool"},
+		{`{"cluster_id": false}`, "json: cannot unmarshal bool into Go struct field forceClusterStatusPreview.cluster_id of type string"},
+		{`{"operation": 1}`, "json: cannot unmarshal number into Go struct field forceClusterStatusPreview.operation of type string"},
+		{`{"would_write": []}`, "json: cannot unmarshal array into Go struct field forceClusterStatusPreview.would_write of type string"},
+		{`{"replay_steps": "x"}`, "json: cannot unmarshal string into Go struct field forceClusterStatusPreview.replay_steps of type []string"},
+		{`{"replay_steps": ["x", 2]}`, "json: cannot unmarshal number into forceClusterStatusPreview.replay_steps.1 of type string"},
+		{`{"Refusals": "none"}`, "json: cannot unmarshal string into Go struct field forceClusterStatusPreview.Refusals of type []cmd.forceClusterStatusRefusal"},
+		{`{"refusals": "none", "refusals": []}`, "json: cannot unmarshal string into Go struct field forceClusterStatusPreview.refusals of type []cmd.forceClusterStatusRefusal"},
+		{`{"dispatched": 1, "cluster_id": 2}`, "json: cannot unmarshal number into Go struct field forceClusterStatusPreview.dispatched of type bool"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.body, func(t *testing.T) {
+			transport := &forceStatusTransport{previewStatus: http.StatusOK, previewBody: testCase.body, postBody: "{}"}
+			confirmed, err := runForceStatus(t, transport)
+			if err == nil || err.Error() != testCase.error {
+				t.Errorf("expected %q, got %v", testCase.error, err)
+			}
+			if confirmed || len(transport.methods) != 1 {
+				t.Errorf("a malformed preview must stop the command: confirmed=%t, requests=%v", confirmed, transport.methods)
+			}
+		})
+	}
+}
+
+func TestForceClusterStatusFailsOnAMalformedResult(t *testing.T) {
+	cases := []struct {
+		body  string
+		error string
+	}{
+		{`[]`, "json: cannot unmarshal array into Go value of type cmd.forceClusterStatusResult"},
+		{`{"cluster_id": 1}`, "json: cannot unmarshal number into Go struct field forceClusterStatusResult.cluster_id of type string"},
+		{`{"organization_id": 1}`, "json: cannot unmarshal number into Go struct field forceClusterStatusResult.organization_id of type string"},
+		{`{"status_written": true}`, "json: cannot unmarshal bool into Go struct field forceClusterStatusResult.status_written of type string"},
+		{`{"replayed_steps": [1]}`, "json: cannot unmarshal number into forceClusterStatusResult.replayed_steps.0 of type string"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.body, func(t *testing.T) {
+			transport := &forceStatusTransport{previewStatus: http.StatusOK, previewBody: fmt.Sprintf(forceStatusPreviewBody, true, "[]"), postBody: testCase.body}
+			if _, err := runForceStatus(t, transport); err == nil || err.Error() != testCase.error {
+				t.Fatalf("expected %q, got %v", testCase.error, err)
+			}
+		})
+	}
+}
+
+func TestForceClusterStatusReadsAtMostOneMiB(t *testing.T) {
+	const limit = 1 << 20
+	preview := fmt.Sprintf(forceStatusPreviewBody, true, "[]")
+	result := `{"status_written": "FAILED"}`
+	padded := func(body string, size int) string { return strings.Repeat(" ", size-len(body)) + body }
+	cases := []struct {
+		name          string
+		previewStatus int
+		previewBody   string
+		postBody      string
+		confirmed     bool
+		error         string
+	}{
+		{"preview of 1 MiB", http.StatusOK, padded(preview, limit), result, true, ""},
+		{"preview past 1 MiB", http.StatusOK, padded(preview, limit+1), result, false, "unexpected end of JSON input"},
+		{"result of 1 MiB", http.StatusOK, preview, padded(result, limit), true, ""},
+		{"result past 1 MiB", http.StatusOK, preview, padded(result, limit+1), true, "unexpected end of JSON input"},
+		{"error of 1 MiB", http.StatusForbidden, padded("denied", limit), result, false, "force-status preview API returned 403 Forbidden: denied"},
+		{"error past 1 MiB", http.StatusForbidden, padded("denied", limit+1), result, false, "force-status preview API returned 403 Forbidden: denie"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			transport := &forceStatusTransport{previewStatus: testCase.previewStatus, previewBody: testCase.previewBody, postBody: testCase.postBody}
+			confirmed, err := runForceStatus(t, transport)
+			message := ""
+			if err != nil {
+				message = err.Error()
+			}
+			if confirmed != testCase.confirmed || message != testCase.error {
+				t.Fatalf("expected confirmed=%t and error %q, got confirmed=%t and %q", testCase.confirmed, testCase.error, confirmed, message)
+			}
+		})
 	}
 }
 

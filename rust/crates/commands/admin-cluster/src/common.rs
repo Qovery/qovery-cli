@@ -98,6 +98,25 @@ pub fn http_request_ctx(
     http_request_with(method, url, headers, body, Some(timeout), true)
 }
 
+/// [`http_request`] for Go callers that read `io.LimitReader(res.Body, limit)` and return its read errors.
+pub fn http_request_limited(
+    method: Method,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+    limit: u64,
+) -> Result<HttpResponse, String> {
+    use std::io::Read;
+    let res = send(method, url, headers, body, Some(timeout), false)?;
+    let status = res.status().as_u16();
+    let mut body = Vec::new();
+    res.take(limit)
+        .read_to_end(&mut body)
+        .map_err(|_| "unexpected EOF".to_string())?;
+    Ok(HttpResponse { status, body })
+}
+
 fn http_request_with(
     method: Method,
     url: &str,
@@ -106,6 +125,23 @@ fn http_request_with(
     timeout: Option<Duration>,
     context_deadline: bool,
 ) -> Result<HttpResponse, String> {
+    let mut res = send(method, url, headers, body, timeout, context_deadline)?;
+    let status = res.status().as_u16();
+    // Go's callers read the body with `body, _ := io.ReadAll(res.Body)`: a read error is ignored
+    // and the bytes read before it are kept
+    let mut body = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut res, &mut body);
+    Ok(HttpResponse { status, body })
+}
+
+fn send(
+    method: Method,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+    timeout: Option<Duration>,
+    context_deadline: bool,
+) -> Result<reqwest::blocking::Response, String> {
     let parsed = match url::Url::parse(url) {
         Ok(u) => u,
         Err(url::ParseError::RelativeUrlWithoutBase) => {
@@ -135,15 +171,8 @@ fn http_request_with(
     if let Some(b) = body {
         req = req.body(b);
     }
-    let mut res = req
-        .send()
-        .map_err(|e| go_transport_error(&method, url, &e, context_deadline))?;
-    let status = res.status().as_u16();
-    // Go's callers read the body with `body, _ := io.ReadAll(res.Body)`: a read error is ignored
-    // and the bytes read before it are kept
-    let mut body = Vec::new();
-    let _ = std::io::Read::read_to_end(&mut res, &mut body);
-    Ok(HttpResponse { status, body })
+    req.send()
+        .map_err(|e| go_transport_error(&method, url, &e, context_deadline))
 }
 
 pub use qovery_core::auth::authorization;

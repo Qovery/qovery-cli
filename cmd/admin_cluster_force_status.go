@@ -99,8 +99,8 @@ func newForceClusterStatusInput(clusterID string, status string, reason string) 
 	if length := utf16Length(reason); length > forceClusterStatusReasonMaxLength {
 		return forceClusterStatusInput{}, fmt.Errorf("--reason is too long: %d characters, at most %d", length, forceClusterStatusReasonMaxLength)
 	}
-	if strings.ContainsAny(reason, "\r\n\x1b") {
-		return forceClusterStatusInput{}, errors.New("--reason must be a single line, without CR, LF or ESC")
+	if strings.ContainsFunc(reason, isHiddenCharacter) {
+		return forceClusterStatusInput{}, errors.New("--reason must be one line, without control or hidden characters")
 	}
 	return forceClusterStatusInput{clusterID: clusterID, status: status, reason: reason}, nil
 }
@@ -319,11 +319,15 @@ func forceClusterStatusNextStep(clusterID string, statusWritten string) (string,
 // or reordering and hiding what the operator reads (bidi and zero-width format characters).
 func withoutHiddenCharacters(text string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || isHiddenFormatCharacter(r) {
+		if isHiddenCharacter(r) {
 			return -1
 		}
 		return r
 	}, text)
+}
+
+func isHiddenCharacter(r rune) bool {
+	return unicode.IsControl(r) || isHiddenFormatCharacter(r)
 }
 
 func isHiddenFormatCharacter(r rune) bool {

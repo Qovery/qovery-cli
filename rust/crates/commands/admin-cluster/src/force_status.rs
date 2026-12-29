@@ -1,6 +1,8 @@
 //! `qovery admin cluster force-status`. Port of `cmd/admin_cluster_force_status.go`.
 
-use crate::common::{HttpResponse, Method, go_field, http_request, validate};
+mod decode;
+
+use crate::common::{HttpResponse, Method, go_field, http_request_limited, validate};
 use qovery_cobra::{ArgsRule, Command, Ctx, Flag};
 use qovery_log::gofmt::{go_marshal, quote};
 use serde::Serialize;
@@ -8,6 +10,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 const REASON_MAX_LENGTH: usize = 500;
+const RESPONSE_MAX_SIZE: u64 = 1 << 20;
 const RELEASE_QUEUED_DEPLOYMENTS_STEP: &str = "RELEASE_QUEUED_DEPLOYMENTS";
 
 const LONG: &str = r#"Force the status of the latest deployment of a cluster stuck in a non-final status, when the engine never finished it.
@@ -89,8 +92,8 @@ pub fn new_input(cluster_id: &str, status: &str, reason: &str) -> Result<Input, 
             "--reason is too long: {length} characters, at most {REASON_MAX_LENGTH}"
         ));
     }
-    if reason.contains(['\r', '\n', '\x1b']) {
-        return Err("--reason must be a single line, without CR, LF or ESC".to_string());
+    if reason.contains(is_hidden_character) {
+        return Err("--reason must be one line, without control or hidden characters".to_string());
     }
     Ok(Input {
         cluster_id: cluster_id.to_string(),
@@ -131,83 +134,6 @@ pub struct ForceResult {
     previous_status: String,
     status_written: String,
     replayed_steps: Vec<String>,
-}
-
-// Go `encoding/json` into a struct: keys match case-insensitively, a null leaves the zero value.
-fn string_field(v: &Value, key: &str) -> String {
-    go_field(v, key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
-}
-
-fn optional_string_field(v: &Value, key: &str) -> Option<String> {
-    go_field(v, key).and_then(Value::as_str).map(str::to_string)
-}
-
-fn bool_field(v: &Value, key: &str) -> bool {
-    go_field(v, key).and_then(Value::as_bool).unwrap_or(false)
-}
-
-fn strings_field(v: &Value, key: &str) -> Vec<String> {
-    go_field(v, key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .map(|i| i.as_str().unwrap_or_default().to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn decode(body: &[u8]) -> Result<Value, String> {
-    qovery_log::gojson::go_json_check_valid(body)?;
-    serde_json::from_slice(body).map_err(|e| e.to_string())
-}
-
-fn decode_preview(body: &[u8]) -> Result<Preview, String> {
-    let v = decode(body)?;
-    let refusals = go_field(&v, "refusals")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .map(|r| Refusal {
-                    code: string_field(r, "code"),
-                    message: string_field(r, "message"),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Preview {
-        cluster_id: string_field(&v, "cluster_id"),
-        cluster_name: string_field(&v, "cluster_name"),
-        organization_id: string_field(&v, "organization_id"),
-        organization_name: string_field(&v, "organization_name"),
-        deployment_id: string_field(&v, "deployment_id"),
-        current_status: string_field(&v, "current_status"),
-        desired_status: string_field(&v, "desired_status"),
-        is_dry_run: bool_field(&v, "is_dry_run"),
-        operation: optional_string_field(&v, "operation"),
-        is_cluster_deployed: bool_field(&v, "is_cluster_deployed"),
-        dispatched: bool_field(&v, "dispatched"),
-        last_activity_at: string_field(&v, "last_activity_at"),
-        allowed_after: string_field(&v, "allowed_after"),
-        would_write: optional_string_field(&v, "would_write"),
-        replay_steps: strings_field(&v, "replay_steps"),
-        refusals,
-    })
-}
-
-fn decode_result(body: &[u8]) -> Result<ForceResult, String> {
-    let v = decode(body)?;
-    Ok(ForceResult {
-        deployment_id: string_field(&v, "deployment_id"),
-        previous_status: string_field(&v, "previous_status"),
-        status_written: string_field(&v, "status_written"),
-        replayed_steps: strings_field(&v, "replayed_steps"),
-    })
 }
 
 #[derive(Serialize)]
@@ -266,13 +192,19 @@ impl Api {
         if body.is_some() {
             headers.push(("Content-Type", "application/json"));
         }
-        let res = http_request(method, url, &headers, body, Some(Duration::from_secs(60)))?;
+        let res = http_request_limited(
+            method,
+            url,
+            &headers,
+            body,
+            Duration::from_secs(60),
+            RESPONSE_MAX_SIZE,
+        )?;
         if !(200..=299).contains(&res.status) {
-            let body = &res.body[..res.body.len().min(1 << 20)];
             return Err(format!(
                 "{operation} returned {}: {}",
                 res.status_line(),
-                problem_detail_or_hint(res.status, body)
+                problem_detail_or_hint(res.status, &res.body)
             ));
         }
         Ok(res)
@@ -285,7 +217,7 @@ impl Api {
             qovery_api::gourl::query_escape(status)
         );
         let res = self.call("force-status preview API", Method::GET, &url, None)?;
-        decode_preview(&res.body)
+        decode::preview(&res.body)
     }
 
     fn force(&self, cluster_id: &str, status: &str, reason: &str) -> Result<ForceResult, String> {
@@ -296,7 +228,7 @@ impl Api {
             &self.url(cluster_id),
             Some(body.into_bytes()),
         )?;
-        decode_result(&res.body)
+        decode::result(&res.body)
     }
 }
 
@@ -356,9 +288,12 @@ pub fn next_step(cluster_id: &str, status_written: &str) -> (String, bool) {
 /// `withoutHiddenCharacters`: keeps customer-controlled text from moving the cursor, recoloring the terminal
 /// or reordering and hiding what the operator reads (bidi and zero-width format characters).
 pub fn without_hidden_characters(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control() && !is_hidden_format_character(*c))
-        .collect()
+    text.replace(is_hidden_character, "")
+}
+
+/// `isHiddenCharacter`.
+fn is_hidden_character(c: char) -> bool {
+    c.is_control() || is_hidden_format_character(c)
 }
 
 /// `isHiddenFormatCharacter`.
@@ -526,26 +461,96 @@ mod tests {
             (
                 CLUSTER_ID,
                 "FAILED",
-                "first\nsecond",
-                "--reason must be a single line",
-            ),
-            (
-                CLUSTER_ID,
-                "FAILED",
-                "first\rsecond",
-                "--reason must be a single line",
-            ),
-            (
-                CLUSTER_ID,
-                "FAILED",
-                "red \x1b[31m",
-                "--reason must be a single line",
+                "\u{200B}",
+                "--reason must be one line, without control or hidden characters",
             ),
         ];
         for (cluster_id, status, reason, error) in cases {
             let err = new_input(cluster_id, status, reason).unwrap_err();
             assert!(err.contains(error), "{err:?} should contain {error:?}");
         }
+    }
+
+    #[test]
+    fn new_input_refuses_every_hidden_character() {
+        let ranges = [
+            '\0'..='\u{1F}',
+            '\u{7F}'..='\u{9F}',
+            '\u{200B}'..='\u{200F}',
+            '\u{202A}'..='\u{202E}',
+            '\u{2060}'..='\u{2064}',
+            '\u{2066}'..='\u{2069}',
+            '\u{FEFF}'..='\u{FEFF}',
+        ];
+        for c in ranges.into_iter().flatten() {
+            assert_eq!(
+                new_input(CLUSTER_ID, "FAILED", &format!("stuck{c}cluster")).unwrap_err(),
+                "--reason must be one line, without control or hidden characters",
+                "{c:?}"
+            );
+        }
+        let kept = " ~\u{A0}é\u{200A}\u{2010}\u{202F}\u{205F}\u{2065}\u{206A}🚀";
+        for c in kept.chars() {
+            let input = new_input(CLUSTER_ID, "FAILED", &format!("stuck{c}cluster"));
+            assert!(input.is_ok(), "{c:?} must be accepted");
+        }
+    }
+
+    /// An [`Api`] whose server answers one request with `body`, announced as `content_length` bytes.
+    fn api_answering(status: &str, content_length: usize, body: String) -> Api {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let admin_url = format!("http://{}", listener.local_addr().unwrap());
+        let head = format!("HTTP/1.1 {status}\r\nContent-Length: {content_length}\r\n\r\n");
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            // the client hangs up at its limit
+            let _ = stream.write_all((head + &body).as_bytes());
+            // closing with unread request bytes would reset the connection and drop the answer
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let _ = std::io::copy(&mut stream, &mut std::io::sink());
+        });
+        Api {
+            admin_url,
+            authorization: "Bearer secret-token".to_string(),
+        }
+    }
+
+    #[test]
+    fn responses_are_read_up_to_one_mib() {
+        let limit = 1 << 20;
+        let answer = |status: &str, body: &str, size: usize| {
+            api_answering(status, size, " ".repeat(size - body.len()) + body)
+        };
+        let preview = r#"{"cluster_name": "production"}"#;
+        let result = r#"{"status_written": "FAILED"}"#;
+
+        let read = answer("200 OK", preview, limit).preview(CLUSTER_ID, "FAILED");
+        assert_eq!(read.unwrap().cluster_name, "production");
+        let read = answer("200 OK", preview, limit + 1).preview(CLUSTER_ID, "FAILED");
+        assert_eq!(read.unwrap_err(), "unexpected end of JSON input");
+
+        let forced = answer("200 OK", result, limit).force(CLUSTER_ID, "FAILED", "stuck");
+        assert_eq!(forced.unwrap().status_written, "FAILED");
+        let forced = answer("200 OK", result, limit + 1).force(CLUSTER_ID, "FAILED", "stuck");
+        assert_eq!(forced.unwrap_err(), "unexpected end of JSON input");
+
+        for (size, detail) in [(limit, "denied"), (limit + 1, "denie")] {
+            let read = answer("403 Forbidden", "denied", size).preview(CLUSTER_ID, "FAILED");
+            assert_eq!(
+                read.unwrap_err(),
+                format!("force-status preview API returned 403 Forbidden: {detail}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_response_cut_by_the_server_is_an_error() {
+        let api = api_answering("200 OK", 100, "{}".to_string());
+        let read = api.preview(CLUSTER_ID, "FAILED");
+        assert_eq!(read.unwrap_err(), "unexpected EOF");
     }
 
     #[test]
@@ -572,7 +577,7 @@ mod tests {
 
     #[test]
     fn preview_is_printed_with_aligned_labels() {
-        let preview = decode_preview(
+        let preview = decode::preview(
             br#"{"cluster_id": "c", "cluster_name": "production", "organization_id": "o", "ORGANIZATION_NAME": "acme",
                  "operation": null, "is_cluster_deployed": true, "would_write": "FAILED", "replay_steps": ["A", "B"]}"#,
         )
