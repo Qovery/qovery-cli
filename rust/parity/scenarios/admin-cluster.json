@@ -854,7 +854,12 @@
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "No more deployment to process\n2 clusters without a deployment result:\n",
+    "stdout_contains": [
+     "No more deployment to process\n2 clusters without a deployment result:\n",
+     "TRIGGER_REFUSED",
+     "TRIGGER_REFUSED",
+     "\n2 clusters deployed:\n"
+    ],
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",

@@ -834,6 +834,9 @@ fn deploy_clusters_by_batch(
 mod tests {
     use super::*;
 
+    /// Serializes the environment changes of these tests.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn cluster(id: &str, kind: &str, prod: bool) -> ClusterDetails {
         ClusterDetails {
             cluster_id: id.into(),
@@ -995,10 +998,15 @@ mod tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = closed.local_addr().unwrap();
         drop(closed);
-        // SAFETY: no other test of this crate reads or writes QOVERY_API_URL
-        unsafe { std::env::set_var("QOVERY_API_URL", format!("http://{addr}")) };
-        let mut client = qovery_api::Client::new("Bearer token", "test", false);
-        unsafe { std::env::remove_var("QOVERY_API_URL") };
+        let mut client = {
+            let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            // SAFETY: tests serialize the env access needed to build the client with ENV_LOCK
+            unsafe { std::env::set_var("QOVERY_API_URL", format!("http://{addr}")) };
+            let client = qovery_api::Client::new("Bearer token", "test", false);
+            // SAFETY: still under ENV_LOCK
+            unsafe { std::env::remove_var("QOVERY_API_URL") };
+            client
+        };
 
         assert_eq!(
             upgrade_cluster(&mut client, "c-1", true),

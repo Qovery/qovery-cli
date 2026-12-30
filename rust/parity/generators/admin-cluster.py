@@ -145,7 +145,8 @@ case("cluster deploy trigger refused", C + ["deploy", "-c", "-r", "0", "-f", "Cl
              "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
 case("cluster deploy every cluster refused", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
      fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 500, {"message": "boom"})],
-     expect={"exit": 0, "stdout_contains": "No more deployment to process\n2 clusters without a deployment result:\n",
+     expect={"exit": 0, "stdout_contains": ["No more deployment to process\n2 clusters without a deployment result:\n",
+                                            "TRIGGER_REFUSED", "TRIGGER_REFUSED", "\n2 clusters deployed:\n"],
              "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
 case("cluster deploy status 500 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
