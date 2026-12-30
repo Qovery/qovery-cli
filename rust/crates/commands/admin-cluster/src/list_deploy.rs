@@ -363,7 +363,8 @@ const MAX_DURATION_USAGE: &str = "Maximum time for the whole run, 0 for none: 1h
 const DRY_RUN_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 const DEPLOYMENT_TIMEOUT: Duration = Duration::from_secs(90 * 60);
 const UNATTENDED_DRY_RUN_MAX_DURATION: Duration = Duration::from_secs(70 * 60);
-const HISTORY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Bound of each status and history read, shortened to the budget left.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `ClusterDeployDeadlines`: the timeout of each cluster and the budget of the whole run (zero for none) in effect,
 /// from the flags set (`None` when not set). The budget is on by default only for an unattended dry run.
@@ -643,7 +644,11 @@ impl Clock for SystemClock {
 trait DeployApi {
     /// `getQoveryClient`, at each round of the loop.
     fn refresh(&mut self) -> Result<(), String>;
-    fn status(&mut self, cluster: &ClusterDetails) -> Result<Result<String, String>, String>;
+    fn status(
+        &mut self,
+        cluster: &ClusterDetails,
+        timeout: Duration,
+    ) -> Result<Result<String, String>, String>;
     fn history(
         &mut self,
         cluster: &ClusterDetails,
@@ -674,8 +679,12 @@ impl DeployApi for Api {
         self.client = Some(qovery_core::client::get_client()?);
         Ok(())
     }
-    fn status(&mut self, cluster: &ClusterDetails) -> Result<Result<String, String>, String> {
-        cluster_status(self.client()?, cluster)
+    fn status(
+        &mut self,
+        cluster: &ClusterDetails,
+        timeout: Duration,
+    ) -> Result<Result<String, String>, String> {
+        cluster_status(self.client()?, cluster, timeout)
     }
     fn history(
         &mut self,
@@ -924,10 +933,11 @@ fn is_own_new_deployment(
     dry_run: bool,
     own_triggered_by: &str,
 ) -> bool {
-    if baseline
-        .newest
-        .as_ref()
-        .is_some_and(|newest| row.deployment_id == newest.deployment_id)
+    if row.deployment_id.is_empty()
+        || baseline
+            .newest
+            .as_ref()
+            .is_some_and(|newest| row.deployment_id == newest.deployment_id)
     {
         return false;
     }
@@ -1090,7 +1100,8 @@ impl Run<'_> {
         if self.budget_reached() {
             return Ok(false);
         }
-        match self.api.status(cluster)? {
+        let timeout = self.within_budget(READ_TIMEOUT);
+        match self.api.status(cluster, timeout)? {
             Err(e) => {
                 self.end_without_result(
                     cluster.clone(),
@@ -1112,7 +1123,7 @@ impl Run<'_> {
         if self.budget_reached() {
             return Ok(false);
         }
-        let timeout = self.within_budget(HISTORY_READ_TIMEOUT);
+        let timeout = self.within_budget(READ_TIMEOUT);
         let history = match self.api.history(cluster, timeout)? {
             Ok(history) => history,
             Err(e) => {
@@ -1206,7 +1217,7 @@ impl Run<'_> {
     /// deadline is checked after the read, so that a final read wins. The error is a failure to get an access token.
     fn check(&mut self, follow: &mut Follow) -> Result<bool, String> {
         let prefix = log_prefix(&follow.cluster);
-        let timeout = self.within_budget(HISTORY_READ_TIMEOUT);
+        let timeout = self.within_budget(READ_TIMEOUT);
         let read = self.api.history(&follow.cluster, timeout)?;
         match read {
             Err(e @ HistoryError::Gone(_)) if follow.deployment_id.is_empty() => {
@@ -1407,16 +1418,36 @@ fn decode_cluster_status(body: &[u8]) -> Result<String, String> {
     Ok(status)
 }
 
-/// `readClusterStatus`: `GetClusterStatus` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`.
-/// The outer error is a failure to get a new access token, which ends the command; the inner one a failed read.
+/// Go bounds the read with a context deadline, whose error has no `Client.Timeout` part.
+fn as_context_deadline(mut e: qovery_api::ApiError) -> qovery_api::ApiError {
+    let stripped = e
+        .message
+        .strip_suffix(" (Client.Timeout exceeded while awaiting headers)")
+        .map(str::to_string);
+    if let Some(message) = stripped {
+        e.message = message;
+    }
+    e
+}
+
+/// `readClusterStatus`: `GetClusterStatus` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`, each request
+/// bounded by `timeout`. The outer error is a failure to get a new access token, which ends the command; the inner
+/// one a failed read.
 fn cluster_status(
     client: &mut qovery_api::Client,
     cluster: &ClusterDetails,
+    timeout: Duration,
 ) -> Result<Result<String, String>, String> {
     let path = format!(
         "/organization/{}/cluster/{}/status",
         cluster.organization_id, cluster.cluster_id
     );
+    if timeout.is_zero() {
+        return Ok(Err(format!(
+            "Get {}: context deadline exceeded",
+            qovery_log::gofmt::quote(&format!("{}{path}", client.base_url()))
+        )));
+    }
     let mut token_error = None;
     let res =
         qovery_cmd_auth::service::retry_qovery_client_api_request_on_unauthorized(|refetch| {
@@ -1426,7 +1457,11 @@ fn cluster_status(
                     qovery_api::ApiError::new(e)
                 })?;
             }
-            client.execute(Method::GET, &path, &[], None)
+            client
+                .clone()
+                .with_timeout(timeout)?
+                .execute(Method::GET, &path, &[], None)
+                .map_err(as_context_deadline)
         });
     if let Some(e) = token_error {
         return Err(e);
@@ -1913,11 +1948,19 @@ mod tests {
         );
     }
 
+    fn cluster_c1() -> ClusterDetails {
+        ClusterDetails {
+            organization_id: "org-1".into(),
+            cluster_id: "c-1".into(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn history_request_keeps_the_date_header_as_the_server_time() {
+    fn history_read_keeps_the_date_header_as_the_server_time() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let _ = stream.read(&mut [0u8; 4096]);
@@ -1926,8 +1969,36 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nDate: Wed, 30 Dec 2026 12:00:30 GMT\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
             );
         });
-        let res = get_history(&url, "Bearer token", Duration::from_secs(10)).unwrap();
-        assert_eq!(res.server_time, Some(at("2026-12-30T12:00:30Z")));
+        let mut client =
+            qovery_api::Client::new("Bearer token", "test", false).with_base_url(&base_url);
+        let history = cluster_history(&mut client, &cluster_c1(), Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert_eq!(history.server_time, Some(at("2026-12-30T12:00:30Z")));
+    }
+
+    #[test]
+    fn status_read_runs_out_at_its_timeout_as_a_go_context_deadline() {
+        // accepts the connection and never answers
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", silent.local_addr().unwrap());
+        let mut client =
+            qovery_api::Client::new("Bearer token", "test", false).with_base_url(&base_url);
+        let expected = format!(
+            "Get \"{base_url}/organization/org-1/cluster/c-1/status\": context deadline exceeded"
+        );
+
+        let read_started = Instant::now();
+        assert_eq!(
+            cluster_status(&mut client, &cluster_c1(), Duration::from_millis(200)),
+            Ok(Err(expected.clone()))
+        );
+        assert!(read_started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            cluster_status(&mut client, &cluster_c1(), Duration::ZERO),
+            Ok(Err(expected))
+        );
+        drop(silent);
     }
 
     #[test]
@@ -2114,6 +2185,13 @@ mod tests {
                 },
             ),
             (
+                "no deployment id",
+                Row {
+                    deployment_id: String::new(),
+                    ..own.clone()
+                },
+            ),
+            (
                 "created before the baseline",
                 Row {
                     created_at: Some(minute(9)),
@@ -2254,14 +2332,16 @@ mod tests {
     type Histories = Vec<Result<History, HistoryError>>;
 
     /// Serves the cluster statuses (always DEPLOYED), each cluster's history reads (`histories` in turn, the last one
-    /// repeating) and the starts (`starts`, started with no id when absent). Records each request, and the timeout of
-    /// each history read.
+    /// repeating) and the starts (`starts`, started with no id when absent). A status read runs out of its time when
+    /// `status_hangs`. Records each request, and the timeout of each read.
     #[derive(Default)]
     struct FakeApi {
         histories: BTreeMap<String, Histories>,
         starts: BTreeMap<String, Start>,
+        status_hangs: bool,
         reads: BTreeMap<String, usize>,
         requests: Vec<String>,
+        status_timeouts: Vec<Duration>,
         history_timeouts: Vec<Duration>,
     }
 
@@ -2294,8 +2374,16 @@ mod tests {
         fn refresh(&mut self) -> Result<(), String> {
             Ok(())
         }
-        fn status(&mut self, cluster: &ClusterDetails) -> Result<Result<String, String>, String> {
+        fn status(
+            &mut self,
+            cluster: &ClusterDetails,
+            timeout: Duration,
+        ) -> Result<Result<String, String>, String> {
             self.requests.push(format!("status {}", cluster.cluster_id));
+            self.status_timeouts.push(timeout);
+            if self.status_hangs {
+                return Ok(Err("Get \"x\": context deadline exceeded".to_string()));
+            }
             Ok(Ok("DEPLOYED".to_string()))
         }
         fn history(
@@ -2654,6 +2742,29 @@ mod tests {
     }
 
     #[test]
+    fn a_hung_status_read_before_the_start_ends_at_the_budget() {
+        let mut api = FakeApi {
+            status_hangs: true,
+            ..FakeApi::new(vec![("c-1", vec![baseline()])], vec![])
+        };
+        let service = DeployService::new(
+            true,
+            1,
+            300,
+            "batch",
+            "",
+            true,
+            Duration::from_secs(3600),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let result = deploy(&service, &mut api, &["c-1"]);
+        assert_eq!(statuses(&result.without_result), vec!["c-1=NOT_STARTED"]);
+        assert_eq!(api.status_timeouts, vec![Duration::from_secs(10)]);
+        assert_eq!(api.requests_of("c-1"), vec!["status c-1"]);
+    }
+
+    #[test]
     fn a_start_with_no_answer_never_takes_someone_elses_row() {
         let others = [
             (
@@ -2688,6 +2799,7 @@ mod tests {
                 "created before the baseline",
                 row("d-x", "ONGOING", "2026-06-01T00:00:00Z"),
             ),
+            ("no deployment id", row("", "ONGOING", NEW)),
         ];
         for (name, other) in others {
             // c-1's start gives an id: its row teaches the run's user, user-1

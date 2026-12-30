@@ -377,6 +377,15 @@ impl Client {
         self
     }
 
+    /// The same client with each request bounded by `timeout` instead of 60s.
+    pub fn with_timeout(mut self, timeout: Duration) -> Result<Self, ApiError> {
+        self.http = http_client_builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|e| ApiError::new(e.to_string()))?;
+        Ok(self)
+    }
+
     pub fn authorization(&self) -> &str {
         &self.authorization
     }

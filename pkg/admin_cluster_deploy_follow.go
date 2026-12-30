@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	clusterHistoryReadTimeout = 30 * time.Second
+	// bound of each status and history read, shortened to the budget left
+	clusterReadTimeout = 30 * time.Second
 	// defaults of `admin cluster deploy --timeout` and `--max-duration`
 	defaultClusterDeployDryRunTimeout = 45 * time.Minute
 	defaultClusterDeployTimeout       = 90 * time.Minute
@@ -210,7 +211,7 @@ type clusterBaseline struct {
 // isOwnNewClusterDeployment tells whether a row is the deployment a start with no deployment id created: a new
 // DEPLOY row of the mode, triggered by this run's user when known (ownTriggeredBy empty while unknown)
 func isOwnNewClusterDeployment(row clusterDeploymentRow, baseline clusterBaseline, postedAt time.Time, dryRun bool, ownTriggeredBy string) bool {
-	if baseline.newest != nil && row.deploymentID == baseline.newest.deploymentID {
+	if row.deploymentID == "" || baseline.newest != nil && row.deploymentID == baseline.newest.deploymentID {
 		return false
 	}
 	if row.createdAt.IsZero() {

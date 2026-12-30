@@ -3784,8 +3784,8 @@
            "cluster_id": "c"
           },
           "auditing_data": {
-           "created_at": "2026-06-01T00:00:00Z",
-           "updated_at": "2026-06-01T00:00:00Z",
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
            "triggered_by": "user-1"
           },
           "status": "DEPLOYED",
@@ -3878,8 +3878,8 @@
            "cluster_id": "c"
           },
           "auditing_data": {
-           "created_at": "2026-06-01T00:00:00Z",
-           "updated_at": "2026-06-01T00:00:00Z",
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
            "triggered_by": "user-1"
           },
           "status": "DEPLOYED",
@@ -4044,8 +4044,8 @@
            "cluster_id": "c"
           },
           "auditing_data": {
-           "created_at": "2026-06-01T00:00:00Z",
-           "updated_at": "2026-06-01T00:00:00Z",
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
            "triggered_by": "user-1"
           },
           "status": "DEPLOYED",
@@ -4265,7 +4265,23 @@
       }
      ]
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'beta'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\nNo more deployment to process\n1 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
   },
   {
    "name": "cluster deploy start with no id after a start with an id, its user's row",
@@ -4458,7 +4474,275 @@
       }
      ]
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n[Organization 'my-org' - Cluster 'beta'] - Following deployment d-2, found in the deployment history\n[Organization 'my-org' - Cluster 'beta'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n2 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start with no id and a row with an empty id",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade and a row with no id",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYING",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
   },
   {
    "name": "cluster deploy history 401 then signed in again",

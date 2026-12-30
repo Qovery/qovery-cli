@@ -277,7 +277,7 @@ case("cluster deploy busy by history", C + ["deploy", "-c", "-r", "0", "-f", "Cl
 # a start answered with no deployment id follows only the cluster's own new row: a DEPLOY row of the mode, created after
 # the read before the start, by this run's user once known
 SOMEONE_ELSES = [row("d-stop", "ONGOING", trigger_action="STOP"), row("d-delete", "ONGOING", trigger_action="DELETE"),
-                 row("d-real", "ONGOING", dry_run=False), row("d-before", "SUCCESS", "2026-06-01T00:00:00Z")]
+                 row("d-real", "ONGOING", dry_run=False), row("d-before", "SUCCESS", OLD)]
 case("cluster deploy start with no id follows its own new row", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}),
                      history_fx("c-1", BASE, hist(*SOMEONE_ELSES, row("d-own", "ONGOING")), hist(*SOMEONE_ELSES, row("d-own", "SUCCESS")))],
@@ -286,10 +286,38 @@ case("cluster deploy start with no id and someone else's rows", C + ["deploy", "
      fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}), history_fx("c-1", BASE, hist(*SOMEONE_ELSES))],
      expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n",
              "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
-for name, by in (("another user's row", "user-2"), ("its user's row", "user-1")):
+# c-1's row teaches the run's user, user-1: c-2's row of another user is never followed
+BETA = "[Organization 'my-org' - Cluster 'beta'] - "
+ALPHA_DEPLOYED = "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n"
+NO_ID_NO_MATCH = "No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n"
+USER_CASES = (
+    ("another user's row", "user-2",
+     ALPHA_DEPLOYED + "Checking clusters' status in 0 seconds\n" + BETA + NO_ID_NO_MATCH + "No more deployment to process\n1 clusters without a deployment result:\n",
+     [history_req("c-2")]),
+    ("its user's row", "user-1",
+     ALPHA_DEPLOYED + BETA + "Following deployment d-2, found in the deployment history\n" + BETA + "Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n2 clusters deployed:\n",
+     []),
+)
+for name, by, out, more_reads in USER_CASES:
     case("cluster deploy start with no id after a start with an id, " + name, C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
          fixtures=ST1 + ST2 + ends("c-1", "d-1", "SUCCESS") + [fx("POST", "/cluster/deploy/c-2", 200, {}),
-                  history_fx("c-2", BASE, hist(row("d-2", "SUCCESS", triggered_by=by)))])
+                  history_fx("c-2", BASE, hist(row("d-2", "SUCCESS", triggered_by=by)))],
+         expect={"exit": 0, "stdout_contains": out,
+                 "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2"),
+                              history_req("c-1"), history_req("c-2")] + more_reads})
+# a row with no deployment id, missing or empty, is never followed, even when it passes every other test
+def without_id(r):
+    del r["identifier"]["deployment_id"]
+    return r
+case("cluster deploy start with no id and a row with an empty id", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}), history_fx("c-1", BASE, hist(row("", "SUCCESS"), row("d-old", "SUCCESS", OLD)))],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - " + NO_ID_NO_MATCH,
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy upgrade and a row with no id", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING")),
+                     history_fx("c-1", BASE, hist(without_id(row("d-up", "SUCCESS", dry_run=False, triggered_by=None)), row("d-old", "SUCCESS", OLD)))],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade", history_req("c-1"), history_req("c-1")]})
 # a history read signed in again after a 401 (stored token, refreshed by GET /organization)
 case("cluster deploy history 401 then signed in again", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
      fixtures=ST1 + [history_fx("c-1", BASE, 401, hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")],

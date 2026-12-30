@@ -719,7 +719,7 @@ func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err erro
 	if run.budgetReached() {
 		return false, nil
 	}
-	status, err := readClusterStatus(&run.client, cluster)
+	status, err := readClusterStatus(&run.client, cluster, run.withinBudget(clusterReadTimeout))
 	var tokenErr *clusterTokenError
 	switch {
 	case errors.As(err, &tokenErr):
@@ -736,7 +736,7 @@ func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err erro
 	if run.budgetReached() {
 		return false, nil
 	}
-	history, err := service.readHistory(&run.client, cluster, run.withinBudget(clusterHistoryReadTimeout))
+	history, err := service.readHistory(&run.client, cluster, run.withinBudget(clusterReadTimeout))
 	switch {
 	case errors.As(err, &tokenErr):
 		return false, tokenErr.err
@@ -809,7 +809,7 @@ func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err erro
 // checked after the read, so that a final read wins. The error is a failure to get an access token.
 func (run *clusterDeployRun) check(follow *clusterFollow) (ended bool, err error) {
 	prefix := clusterLogPrefix(follow.cluster)
-	history, err := run.service.readHistory(&run.client, follow.cluster, run.withinBudget(clusterHistoryReadTimeout))
+	history, err := run.service.readHistory(&run.client, follow.cluster, run.withinBudget(clusterReadTimeout))
 	var tokenErr *clusterTokenError
 	var goneErr *clusterHistoryGoneError
 	switch {
@@ -904,9 +904,9 @@ func (e *clusterTokenError) Error() string {
 	return e.err.Error()
 }
 
-// readClusterStatus reads the cluster status, with one sign-in and retry on a 401.
+// readClusterStatus reads the cluster status, with one sign-in and retry on a 401, each request bounded by timeout.
 // A failure to get a new access token is returned as a *clusterTokenError.
-func readClusterStatus(qoveryClient **qovery.APIClient, cluster ClusterDetails) (string, error) {
+func readClusterStatus(qoveryClient **qovery.APIClient, cluster ClusterDetails, timeout time.Duration) (string, error) {
 	var tokenErr error
 	clusterStatus, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
 		if needToRefetchClient {
@@ -917,7 +917,9 @@ func readClusterStatus(qoveryClient **qovery.APIClient, cluster ClusterDetails) 
 			}
 			*qoveryClient = client
 		}
-		return (*qoveryClient).ClustersAPI.GetClusterStatus(context.Background(), cluster.OrganizationId, cluster.ClusterId).Execute()
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return (*qoveryClient).ClustersAPI.GetClusterStatus(ctx, cluster.OrganizationId, cluster.ClusterId).Execute()
 	})
 	switch {
 	case tokenErr != nil:

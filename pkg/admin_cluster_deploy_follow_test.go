@@ -58,12 +58,13 @@ const noAnswer = "<no answer>"
 // followAPI serves the cluster statuses (always DEPLOYED), the deploy requests (answered with the cluster's
 // deploymentIDs entry, or no id when absent) and each cluster's history reads, which answer the bodies of histories
 // in turn (the last one repeats; a body of 3 digits answers that status), with serverTime as their Date header when
-// set. It records each request.
+// set. A status read answers after statusDelay, unless the client gave up first. It records each request.
 type followAPI struct {
 	mu            sync.Mutex
 	histories     map[string][]string
 	deploymentIDs map[string]string
 	serverTime    time.Time
+	statusDelay   time.Duration
 	historyReads  map[string]int
 	requests      []string
 }
@@ -78,6 +79,13 @@ func (api *followAPI) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/organization":
 		_, _ = w.Write([]byte(organizationListJSON))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/status"):
+		delay := api.statusDelay
+		api.mu.Unlock()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(delay):
+		}
+		api.mu.Lock()
 		_, _ = w.Write([]byte(deployedClusterStatusJSON))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/deploymentHistoryV2"):
 		clusterID = strings.Split(r.URL.Path, "/")[4]
@@ -257,6 +265,7 @@ func TestIsOwnNewClusterDeployment(t *testing.T) {
 
 	for name, row := range map[string]clusterDeploymentRow{
 		"the baseline":                {deploymentID: "d-old", actionStatus: "ONGOING", triggerAction: "DEPLOY", isDryRun: true, createdAt: at(11), triggeredBy: &user},
+		"no deployment id":            {actionStatus: "ONGOING", triggerAction: "DEPLOY", isDryRun: true, createdAt: at(10), triggeredBy: &user},
 		"created before the baseline": {deploymentID: "d-new", actionStatus: "ONGOING", triggerAction: "DEPLOY", isDryRun: true, createdAt: at(9), triggeredBy: &user},
 		"no created_at":               {deploymentID: "d-new", actionStatus: "ONGOING", triggerAction: "DEPLOY", isDryRun: true, triggeredBy: &user},
 		"a delete":                    {deploymentID: "d-new", actionStatus: "ONGOING", triggerAction: "DELETE", isDryRun: true, createdAt: at(10), triggeredBy: &user},
@@ -351,7 +360,7 @@ func TestDeployFollowsTheOwnNewRowOfAStartWithNoID(t *testing.T) {
 		customRowJSON("d-stop", "ONGOING", newRowTime, "STOP", false, `"user-1"`),
 		customRowJSON("d-delete", "ONGOING", newRowTime, "DELETE", false, `"user-1"`),
 		customRowJSON("d-dry-run", "ONGOING", newRowTime, "DEPLOY", true, `"user-1"`),
-		customRowJSON("d-before", "SUCCESS", "2026-06-01T00:00:00Z", "DEPLOY", false, `"user-1"`),
+		customRowJSON("d-before", "SUCCESS", oldRowTime, "DEPLOY", false, `"user-1"`),
 	}
 	t.Run("matching row", func(t *testing.T) {
 		setupFollow(t, map[string][]string{"c-1": {
@@ -453,13 +462,27 @@ func TestDeployBoundsEachHistoryReadBy30sAndByTheBudgetLeft(t *testing.T) {
 		"the read before the start and the checks at 5 and 10 minutes, the last one with 10 s of budget left")
 }
 
+func TestDeployEndsAHungStatusReadBeforeTheStartAtTheBudget(t *testing.T) {
+	api := setupFollow(t, map[string][]string{"c-1": {baselineHistory}}, map[string]string{"c-1": "d-1"})
+	api.statusDelay = 5 * time.Second
+	readStarted := time.Now()
+
+	result, err := followService(t, true, 1, "batch", time.Hour, 200*time.Millisecond).Deploy(followedClusters("c-1"))
+
+	require.NoError(t, err)
+	assert.Less(t, time.Since(readStarted), api.statusDelay)
+	assert.Equal(t, []string{"c-1=NOT_STARTED"}, statusesOf(result.ClustersWithoutResult))
+	assert.Equal(t, []string{"GET /organization/org-1/cluster/c-1/status"}, api.requestsOf("c-1"))
+}
+
 func TestDeployNeverTakesSomeoneElsesRowForAStartWithNoAnswer(t *testing.T) {
 	for name, row := range map[string]string{
 		"another user":                customRowJSON("d-x", "ONGOING", newRowTime, "DEPLOY", false, `"user-2"`),
 		"a delete":                    customRowJSON("d-x", "ONGOING", newRowTime, "DELETE", false, `"user-1"`),
 		"a stop":                      customRowJSON("d-x", "ONGOING", newRowTime, "STOP", false, `"user-1"`),
 		"the other mode":              customRowJSON("d-x", "ONGOING", newRowTime, "DEPLOY", true, `"user-1"`),
-		"created before the baseline": customRowJSON("d-x", "ONGOING", "2026-06-01T00:00:00Z", "DEPLOY", false, `"user-1"`),
+		"created before the baseline": customRowJSON("d-x", "ONGOING", oldRowTime, "DEPLOY", false, `"user-1"`),
+		"no deployment id":            customRowJSON("", "ONGOING", newRowTime, "DEPLOY", false, `"user-1"`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			// c-1's start gives an id: its row teaches the run's user, user-1
