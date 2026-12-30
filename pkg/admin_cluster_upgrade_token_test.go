@@ -28,6 +28,10 @@ func TestUpgradeRetriesWithTheStoredTokenRenewedAfterA401(t *testing.T) {
 			_, _ = w.Write([]byte(organizationListJSON))
 		case r.Method == http.MethodGet && r.URL.Path == "/organization/org-1/cluster/c-1/status":
 			_, _ = w.Write([]byte(deployedClusterStatusJSON))
+		case r.Method == http.MethodGet && r.URL.Path == "/organization/org-1/cluster/c-1/deploymentHistoryV2" && upgradesWithRenewedToken == 0:
+			_, _ = w.Write([]byte(historyJSON(rowJSON("d-old", "SUCCESS", oldRowTime))))
+		case r.Method == http.MethodGet && r.URL.Path == "/organization/org-1/cluster/c-1/deploymentHistoryV2":
+			_, _ = w.Write([]byte(historyJSON(upgradeRowJSON("d-upgrade", newRowTime), rowJSON("d-old", "SUCCESS", oldRowTime))))
 		case r.Method == http.MethodPost && r.URL.Path == "/cluster/c-1/upgrade" && renewedToken:
 			upgradesWithRenewedToken++
 			_, _ = w.Write([]byte(deployingClusterStatusJSON))
@@ -41,7 +45,7 @@ func TestUpgradeRetriesWithTheStoredTokenRenewedAfterA401(t *testing.T) {
 	})
 	storeAccessToken(t, "expired-token")
 
-	service, err := NewAdminClusterBatchDeployServiceImpl(true, 1, 0, "batch", "1.36", true)
+	service, err := NewAdminClusterBatchDeployServiceImpl(true, 1, 0, "batch", "1.36", true, time.Hour, 0)
 	require.NoError(t, err)
 
 	result, err := service.Deploy([]ClusterDetails{{OrganizationId: "org-1", ClusterId: "c-1", ClusterK8sVersion: "1.35"}})
@@ -50,7 +54,8 @@ func TestUpgradeRetriesWithTheStoredTokenRenewedAfterA401(t *testing.T) {
 	assert.Equal(t, 1, upgradesWithExpiredToken)
 	assert.Equal(t, 1, upgradesWithRenewedToken)
 	assert.Equal(t, 0, fixture.interactiveLogins)
-	assert.Len(t, result.ProcessedClusters, 1)
+	require.Len(t, result.ProcessedClusters, 1)
+	assert.Equal(t, "DEPLOYED", result.ProcessedClusters[0].CurrentStatus)
 }
 
 func storeAccessToken(t *testing.T, token string) {

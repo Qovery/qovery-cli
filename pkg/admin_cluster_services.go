@@ -435,6 +435,13 @@ type AdminClusterBatchDeployServiceImpl struct {
 	UpgradeMode bool
 	// NoConfirm do not prompt for any confirmation
 	NoConfirm bool
+	// Timeout the time each cluster deployment is waited for, from its start
+	Timeout time.Duration
+	// MaxDuration the budget of the whole run, 0 for none
+	MaxDuration time.Duration
+
+	now   func() time.Time
+	sleep func(time.Duration)
 }
 
 func NewAdminClusterBatchDeployServiceImpl(
@@ -444,6 +451,8 @@ func NewAdminClusterBatchDeployServiceImpl(
 	executionMode string,
 	newK8sversionStr string,
 	noConfirm bool,
+	timeout time.Duration,
+	maxDuration time.Duration,
 ) (*AdminClusterBatchDeployServiceImpl, error) {
 	// set at least 1 parallel run
 	if parallelRun < 1 {
@@ -476,6 +485,10 @@ func NewAdminClusterBatchDeployServiceImpl(
 		CompleteBatchBeforeContinue: completeBatchBeforeContinue,
 		UpgradeClusterNewK8sVersion: newK8sVersion,
 		UpgradeMode:                 upgradeMode,
+		Timeout:                     timeout,
+		MaxDuration:                 maxDuration,
+		now:                         time.Now,
+		sleep:                       time.Sleep,
 	}, nil
 }
 
@@ -489,6 +502,12 @@ func (service AdminClusterBatchDeployServiceImpl) PrintParameters() {
 		utils.Println(fmt.Sprintf("- UpgradeMode: true (NewK8sVersion = %s)", *service.UpgradeClusterNewK8sVersion))
 	} else {
 		utils.Println("- UpgradeMode: false")
+	}
+	utils.Println(fmt.Sprintf("- Timeout: %s", service.Timeout))
+	if service.MaxDuration > 0 {
+		utils.Println(fmt.Sprintf("- MaxDuration: %s", service.MaxDuration))
+	} else {
+		utils.Println("- MaxDuration: off")
 	}
 	utils.Println("-------------------------------------------")
 }
@@ -505,28 +524,41 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 	if !service.DryRunDisabled {
 		utils.Println("dry-run-disabled is false: trigger cluster deployment dry-run mode (no changes will be made)")
 	}
+	if service.UpgradeMode && !service.DryRunDisabled {
+		utils.Println("dry-run-disabled is false: skip cluster upgrade")
+		result := &ClusterBatchDeployResult{}
+		for _, cluster := range clusters {
+			cluster.CurrentStatus = "UPGRADE_SKIPPED"
+			result.ClustersWithoutResult = append(result.ClustersWithoutResult, cluster)
+		}
+		utils.Println("No more deployment to process")
+		return result, nil
+	}
 
-	var processedClusters []ClusterDetails
-	// clusters being deployed, in trigger order
-	var deployingClusters []ClusterDetails
-	// clusters having a non-terminal state when trying to deploy them
-	var pendingClusters []ClusterDetails
-	var clustersWithoutResult []ClusterDetails
-
-	indexCurrentClusterToDeploy := -1
+	run := &clusterDeployRun{service: service, startedAt: service.now()}
+	next := 0
 	for {
-		// fetch Qovery client
+		if run.budgetReached() {
+			run.endAtBudget(clusters[next:])
+			break
+		}
 		qoveryClient, err := getQoveryClient()
 		if err != nil {
 			return nil, err
 		}
+		run.client = qoveryClient
 
-		// boolean to wait for current batch to continue, according to 'execution-mode' command flag
-		waitToTriggerCluster := false
-		if service.CompleteBatchBeforeContinue && indexCurrentClusterToDeploy != -1 {
-			if len(deployingClusters) > 0 {
-				waitToTriggerCluster = true
-			} else {
+		timedOut := run.timedOutCount()
+		freeSlots := service.ParallelRun - len(run.following)
+		startClusters := next < len(clusters) && freeSlots > 0
+		// in 'batch' mode, the next batch waits for the clusters still within their deadline
+		if service.CompleteBatchBeforeContinue && next > 0 {
+			if len(run.following) > timedOut {
+				startClusters = false
+			} else if startClusters {
+				if timedOut > 0 {
+					utils.Println(fmt.Sprintf("Timed out and still running server-side: %d, each keeping its slot", timedOut))
+				}
 				utils.Println(fmt.Sprintf("Do you want to continue next batch of %d deployments ?", service.ParallelRun))
 				validated := utils.Validate("deploy")
 				if !validated {
@@ -535,102 +567,330 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 				}
 			}
 		}
+		if next < len(clusters) && freeSlots <= 0 && timedOut == len(run.following) {
+			utils.Println("Every slot is held by a timed-out cluster: waiting for one to end")
+		}
 
-		// if enough space to start a new cluster deployment
-		if !waitToTriggerCluster && len(deployingClusters) < service.ParallelRun && indexCurrentClusterToDeploy < len(clusters)-1 {
-			for i := len(deployingClusters); i < service.ParallelRun; i++ {
-				indexCurrentClusterToDeploy += 1
-
-				// check status in case a deployment has occurred in the meantime
-				cluster := clusters[indexCurrentClusterToDeploy]
-
-				status, err := readClusterStatus(&qoveryClient, cluster)
-				var tokenErr *clusterTokenError
-				switch {
-				case errors.As(err, &tokenErr):
-					return nil, tokenErr.err
-				case err != nil:
-					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Not started: cannot read the cluster status: %s", cluster.OrganizationName, cluster.ClusterName, err))
-					cluster.CurrentStatus = "NOT_STARTED"
-					clustersWithoutResult = append(clustersWithoutResult, cluster)
-				case utils.IsTerminalClusterState(qovery.ClusterStateEnum(status)):
-					// Trigger a deployment only when the target status is in terminal state
-					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Starting deployment - https://console.qovery.com/organization/%s/cluster/%s/cluster-logs", cluster.OrganizationName, cluster.ClusterName, cluster.OrganizationId, cluster.ClusterId))
-					var start clusterStart
-					if service.UpgradeClusterNewK8sVersion != nil {
-						start, err = service.upgradeCluster(&qoveryClient, cluster.ClusterId, service.DryRunDisabled)
-					} else {
-						start, err = service.deployCluster(cluster.ClusterId, service.DryRunDisabled)
-					}
-					switch start {
-					case clusterStartTokenError:
-						return nil, err
-					case clusterStartRefused:
-						utils.Println(color.RedString("[Organization '%s' - Cluster '%s'] - Error on deploy: %s ", cluster.OrganizationName, cluster.ClusterName, err))
-						cluster.CurrentStatus = "TRIGGER_REFUSED"
-						clustersWithoutResult = append(clustersWithoutResult, cluster)
-					case clusterStartUnconfirmed:
-						utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Start not confirmed: %s; it may run server-side, not started again", cluster.OrganizationName, cluster.ClusterName, err))
-						cluster.CurrentStatus = "START_UNCONFIRMED"
-						clustersWithoutResult = append(clustersWithoutResult, cluster)
-					default:
-						cluster.CurrentStatus = "DEPLOYING"
-						deployingClusters = append(deployingClusters, cluster)
-					}
-				default:
-					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Cluster's state is '%s' (not a terminal state), sending it to waiting queue to be processed later", cluster.OrganizationName, cluster.ClusterName, status))
-					pendingClusters = append(pendingClusters, cluster)
+		if startClusters {
+			for i := 0; i < freeSlots && next < len(clusters); i++ {
+				tried, err := run.start(clusters[next])
+				if err != nil {
+					return nil, err
 				}
-
-				// if last cluster has been reached, break
-				if indexCurrentClusterToDeploy == len(clusters)-1 {
+				if !tried {
 					break
 				}
+				next++
+			}
+			if run.budgetReached() {
+				continue
 			}
 		}
 
 		// sleep some time before fetching statuses
 		utils.Println(fmt.Sprintf("Checking clusters' status in %d seconds", service.RefreshDelay))
-		time.Sleep(time.Duration(service.RefreshDelay) * time.Second)
+		service.sleep(run.withinBudget(time.Duration(service.RefreshDelay) * time.Second))
 
-		// wait for clusters statuses
-		var stillDeployingClusters []ClusterDetails
-		for _, cluster := range deployingClusters {
-			status, err := readClusterStatus(&qoveryClient, cluster)
-			var tokenErr *clusterTokenError
-			if errors.As(err, &tokenErr) {
-				return nil, tokenErr.err
-			}
-			if err != nil {
-				utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Cannot read the cluster status, trying again at the next check: %s", cluster.OrganizationName, cluster.ClusterName, err))
-				stillDeployingClusters = append(stillDeployingClusters, cluster)
+		var stillFollowing []*clusterFollow
+		for _, follow := range run.following {
+			if run.budgetReached() {
+				stillFollowing = append(stillFollowing, follow)
 				continue
 			}
-
-			cluster.CurrentStatus = status
-			// Mark the deployment as finished only if terminal state OR status is "INTERNAL_ERROR" (specific case)
-			if utils.IsTerminalClusterState(qovery.ClusterStateEnum(status)) || status == "INTERNAL_ERROR" {
-				utils.Println(clusterStatusColor(status).Sprintf("[Organization '%s' - Cluster '%s'] - Cluster deployed with '%s' status ", cluster.OrganizationName, cluster.ClusterName, status))
-				processedClusters = append(processedClusters, cluster)
-			} else {
-				stillDeployingClusters = append(stillDeployingClusters, cluster)
+			ended, err := run.check(follow)
+			if err != nil {
+				return nil, err
+			}
+			if !ended {
+				stillFollowing = append(stillFollowing, follow)
 			}
 		}
-		deployingClusters = stillDeployingClusters
+		run.following = stillFollowing
 
-		// check if every cluster has been deployed
-		if len(deployingClusters) == 0 && indexCurrentClusterToDeploy == len(clusters)-1 {
+		// a timed-out cluster is never waited for once nothing is left to start
+		if next == len(clusters) && run.timedOutCount() == len(run.following) {
 			break
 		}
+	}
+	for _, follow := range run.following {
+		follow.cluster.CurrentStatus = "TIMED_OUT"
+		run.result.ClustersWithoutResult = append(run.result.ClustersWithoutResult, follow.cluster)
 	}
 
 	utils.Println("No more deployment to process")
 
-	return &ClusterBatchDeployResult{
-		ProcessedClusters:     processedClusters,
-		PendingClusters:       pendingClusters,
-		ClustersWithoutResult: clustersWithoutResult,
-	}, nil
+	return &run.result, nil
+}
+
+// clusterDeployRun is the state of one Deploy call
+type clusterDeployRun struct {
+	service   AdminClusterBatchDeployServiceImpl
+	client    *qovery.APIClient
+	startedAt time.Time
+	// triggeredBy is the user q-core records for this run's deployments, learnt from the first row whose id came from a start
+	triggeredBy string
+	// following clusters started and not ended, in trigger order
+	following []*clusterFollow
+	result    ClusterBatchDeployResult
+}
+
+// clusterFollow is a started cluster whose deployment is followed in its deployment history
+type clusterFollow struct {
+	cluster ClusterDetails
+	// deploymentID is empty until known
+	deploymentID string
+	// idFromStart the start response gave the deployment id
+	idFromStart bool
+	// startErr why the start gave no deployment id
+	startErr error
+	// startUnconfirmed a start with no id that may have run unknown to the command; otherwise, a start answered with no id
+	startUnconfirmed bool
+	baseline         clusterBaseline
+	postedAt         time.Time
+	deadline         time.Time
+	timedOut         bool
+	// missedReads successful history reads in a row without the followed or a matching row
+	missedReads      int
+	lastActionStatus string
+}
+
+func clusterLogPrefix(cluster ClusterDetails) string {
+	return fmt.Sprintf("[Organization '%s' - Cluster '%s']", cluster.OrganizationName, cluster.ClusterName)
+}
+
+func (follow *clusterFollow) deploymentName() string {
+	if follow.deploymentID == "" {
+		return "its deployment"
+	}
+	return "deployment " + follow.deploymentID
+}
+
+func (run *clusterDeployRun) budgetReached() bool {
+	return run.service.MaxDuration > 0 && run.service.now().Sub(run.startedAt) >= run.service.MaxDuration
+}
+
+// withinBudget shortens d to the budget left
+func (run *clusterDeployRun) withinBudget(d time.Duration) time.Duration {
+	if run.service.MaxDuration <= 0 {
+		return d
+	}
+	return max(min(d, run.service.MaxDuration-run.service.now().Sub(run.startedAt)), 0)
+}
+
+func (run *clusterDeployRun) timedOutCount() int {
+	count := 0
+	for _, follow := range run.following {
+		if follow.timedOut {
+			count++
+		}
+	}
+	return count
+}
+
+func (run *clusterDeployRun) endWithoutResult(cluster ClusterDetails, status string, line string) {
+	utils.Println(fmt.Sprintf("%s - %s", clusterLogPrefix(cluster), line))
+	cluster.CurrentStatus = status
+	run.result.ClustersWithoutResult = append(run.result.ClustersWithoutResult, cluster)
+}
+
+func (run *clusterDeployRun) endAtBudget(notStarted []ClusterDetails) {
+	budget := run.service.MaxDuration
+	for _, follow := range run.following {
+		if follow.timedOut {
+			follow.cluster.CurrentStatus = "TIMED_OUT"
+			run.result.ClustersWithoutResult = append(run.result.ClustersWithoutResult, follow.cluster)
+			continue
+		}
+		run.endWithoutResult(follow.cluster, "TIMED_OUT", fmt.Sprintf("Cluster timed out: whole-run budget of %s reached, %s still runs server-side, not started again", budget, follow.deploymentName()))
+	}
+	run.following = nil
+	for _, cluster := range notStarted {
+		run.endWithoutResult(cluster, "NOT_STARTED", fmt.Sprintf("Not started: whole-run budget of %s reached", budget))
+	}
+}
+
+// start starts a cluster deployment when the cluster is not busy. tried is false when the budget ran out first: the
+// cluster is left to the not-started ones. The error is a failure to get an access token.
+func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err error) {
+	service := run.service
+	prefix := clusterLogPrefix(cluster)
+	if run.budgetReached() {
+		return false, nil
+	}
+	status, err := readClusterStatus(&run.client, cluster)
+	var tokenErr *clusterTokenError
+	switch {
+	case errors.As(err, &tokenErr):
+		return false, tokenErr.err
+	case err != nil:
+		run.endWithoutResult(cluster, "NOT_STARTED", fmt.Sprintf("Not started: cannot read the cluster status: %s", err))
+		return true, nil
+	case !utils.IsTerminalClusterState(qovery.ClusterStateEnum(status)):
+		utils.Println(fmt.Sprintf("%s - Cluster's state is '%s' (not a terminal state), sending it to waiting queue to be processed later", prefix, status))
+		run.result.PendingClusters = append(run.result.PendingClusters, cluster)
+		return true, nil
+	}
+
+	if run.budgetReached() {
+		return false, nil
+	}
+	history, err := readClusterDeploymentHistory(&run.client, cluster, run.withinBudget(clusterHistoryReadTimeout))
+	switch {
+	case errors.As(err, &tokenErr):
+		return false, tokenErr.err
+	case err != nil:
+		run.endWithoutResult(cluster, "NOT_STARTED", fmt.Sprintf("Not started: cannot read the deployment history: %s", err))
+		return true, nil
+	}
+	// a run still in the history, a dry run in particular, may not show in the cluster status
+	newest := newestClusterDeployment(history.rows)
+	if newest != nil {
+		if _, final := clusterDeploymentEnd(newest.actionStatus); !final {
+			state := newest.status
+			if state == "" {
+				state = newest.actionStatus
+			}
+			utils.Println(fmt.Sprintf("%s - Cluster's state is '%s' (not a terminal state), sending it to waiting queue to be processed later", prefix, state))
+			run.result.PendingClusters = append(run.result.PendingClusters, cluster)
+			return true, nil
+		}
+	}
+
+	if run.budgetReached() {
+		return false, nil
+	}
+	utils.Println(fmt.Sprintf("%s - Starting deployment - https://console.qovery.com/organization/%s/cluster/%s/cluster-logs", prefix, cluster.OrganizationId, cluster.ClusterId))
+	postedAt := service.now()
+	follow := &clusterFollow{
+		baseline: clusterBaseline{newest: newest, serverTime: history.serverTime},
+		postedAt: postedAt,
+		deadline: postedAt.Add(service.Timeout),
+	}
+	var start clusterStart
+	var deploymentID string
+	if service.UpgradeMode {
+		start, err = service.upgradeCluster(&run.client, cluster.ClusterId)
+	} else {
+		start, deploymentID, err = service.deployCluster(cluster.ClusterId, service.DryRunDisabled)
+	}
+	switch start {
+	case clusterStartTokenError:
+		return false, err
+	case clusterStartRefused:
+		utils.Println(color.RedString("%s - Error on deploy: %s ", prefix, err))
+		cluster.CurrentStatus = "TRIGGER_REFUSED"
+		run.result.ClustersWithoutResult = append(run.result.ClustersWithoutResult, cluster)
+		return true, nil
+	case clusterStartUnconfirmed:
+		follow.startErr = err
+		follow.startUnconfirmed = true
+	case clusterStarted:
+		switch {
+		case service.UpgradeMode:
+			follow.startErr = errors.New("the upgrade response has no deployment id and no new deployment of the cluster matches it")
+			follow.startUnconfirmed = true
+		case deploymentID == "":
+			follow.startErr = errors.New("the start response has no deployment id and no new deployment of the cluster matches it")
+		default:
+			follow.deploymentID = deploymentID
+			follow.idFromStart = true
+			utils.Println(fmt.Sprintf("%s - Following deployment %s", prefix, deploymentID))
+		}
+	}
+	cluster.CurrentStatus = "DEPLOYING"
+	follow.cluster = cluster
+	run.following = append(run.following, follow)
+	return true, nil
+}
+
+// check reads the cluster's deployment history once and ends the cluster when its deployment ended. The deadline is
+// checked after the read, so that a final read wins. The error is a failure to get an access token.
+func (run *clusterDeployRun) check(follow *clusterFollow) (ended bool, err error) {
+	prefix := clusterLogPrefix(follow.cluster)
+	history, err := readClusterDeploymentHistory(&run.client, follow.cluster, run.withinBudget(clusterHistoryReadTimeout))
+	var tokenErr *clusterTokenError
+	var goneErr *clusterHistoryGoneError
+	switch {
+	case errors.As(err, &tokenErr):
+		return false, tokenErr.err
+	case errors.As(err, &goneErr) && follow.deploymentID == "":
+		utils.Println(fmt.Sprintf("%s - Cannot read the deployment history: %s", prefix, err))
+		run.endWithoutDeploymentID(follow)
+		return true, nil
+	case errors.As(err, &goneErr):
+		run.endWithoutResult(follow.cluster, "RESULT_UNAVAILABLE", fmt.Sprintf("No result for %s: cannot read the deployment history: %s", follow.deploymentName(), err))
+		return true, nil
+	case err != nil:
+		utils.Println(fmt.Sprintf("%s - Cannot read the deployment history, trying again at the next check: %s", prefix, err))
+	default:
+		if run.follow(follow, history.rows) {
+			return true, nil
+		}
+	}
+	if !follow.timedOut && !run.service.now().Before(follow.deadline) {
+		follow.timedOut = true
+		utils.Println(fmt.Sprintf("%s - Cluster timed out after %s: %s still runs server-side, not started again", prefix, run.service.Timeout, follow.deploymentName()))
+	}
+	return false, nil
+}
+
+// follow ends the cluster by its deployment's row once final; ended is false while the deployment still runs
+func (run *clusterDeployRun) follow(follow *clusterFollow, rows []clusterDeploymentRow) (ended bool) {
+	prefix := clusterLogPrefix(follow.cluster)
+	if follow.deploymentID == "" {
+		match := findOwnNewClusterDeployment(rows, follow.baseline, follow.postedAt, !run.service.DryRunDisabled, run.triggeredBy)
+		if match == nil {
+			follow.missedReads++
+			if follow.missedReads >= 2 {
+				run.endWithoutDeploymentID(follow)
+				return true
+			}
+			return false
+		}
+		follow.deploymentID = match.deploymentID
+		follow.missedReads = 0
+		utils.Println(fmt.Sprintf("%s - Following deployment %s, found in the deployment history", prefix, follow.deploymentID))
+	}
+
+	row := findClusterDeployment(rows, follow.deploymentID)
+	if row == nil {
+		follow.missedReads++
+		if follow.missedReads >= 2 {
+			run.endWithoutResult(follow.cluster, "RESULT_UNAVAILABLE", fmt.Sprintf("No result for %s: it is no longer in the cluster's deployment history", follow.deploymentName()))
+			return true
+		}
+		return false
+	}
+	follow.missedReads = 0
+	if follow.idFromStart && run.triggeredBy == "" && row.triggeredBy != nil {
+		run.triggeredBy = *row.triggeredBy
+	}
+
+	status, final := clusterDeploymentEnd(row.actionStatus)
+	switch {
+	case !final:
+		if row.actionStatus != follow.lastActionStatus {
+			follow.lastActionStatus = row.actionStatus
+			utils.Println(fmt.Sprintf("%s - Deployment %s is still running (action status '%s')", prefix, follow.deploymentID, row.actionStatus))
+		}
+		return false
+	case status == "RESULT_UNAVAILABLE":
+		run.endWithoutResult(follow.cluster, status, fmt.Sprintf("No result for %s: its action status is NEVER", follow.deploymentName()))
+	default:
+		follow.cluster.CurrentStatus = status
+		utils.Println(clusterStatusColor(status).Sprintf("%s - Cluster deployed with '%s' status ", prefix, status))
+		run.result.ProcessedClusters = append(run.result.ProcessedClusters, follow.cluster)
+	}
+	return true
+}
+
+// endWithoutDeploymentID ends a start with no deployment id whose deployment was not found
+func (run *clusterDeployRun) endWithoutDeploymentID(follow *clusterFollow) {
+	if follow.startUnconfirmed {
+		run.endWithoutResult(follow.cluster, "START_UNCONFIRMED", fmt.Sprintf("Start not confirmed: %s; it may run server-side, not started again", follow.startErr))
+		return
+	}
+	run.endWithoutResult(follow.cluster, "RESULT_UNAVAILABLE", fmt.Sprintf("No result for %s: %s", follow.deploymentName(), follow.startErr))
 }
 
 // clusterTokenError is a failure to get an access token: it ends the whole command, not one cluster
@@ -715,12 +975,13 @@ func startNotAccepted(statusCode int) clusterStart {
 	return clusterStartRefused
 }
 
-func (service AdminClusterBatchDeployServiceImpl) deployCluster(clusterId string, dryRunDisabled bool) (clusterStart, error) {
+func (service AdminClusterBatchDeployServiceImpl) deployCluster(clusterId string, dryRunDisabled bool) (clusterStart, string, error) {
 	return startClusterDeployment(utils.GetAdminUrl()+"/cluster/deploy/"+clusterId, dryRunDisabled, clusterStartTimeout)
 }
 
-// startClusterDeployment sends the deploy request, with one sign-in and retry on a 401
-func startClusterDeployment(url string, dryRunDisabled bool, timeout time.Duration) (clusterStart, error) {
+// startClusterDeployment sends the deploy request, with one sign-in and retry on a 401. A started deployment comes
+// with its id, empty when the response has none.
+func startClusterDeployment(url string, dryRunDisabled bool, timeout time.Duration) (clusterStart, string, error) {
 	response, err := postClusterDeployment(url, dryRunDisabled, timeout)
 	if response != nil && response.statusCode == http.StatusUnauthorized {
 		requestUserToAuthenticate()
@@ -729,13 +990,17 @@ func startClusterDeployment(url string, dryRunDisabled bool, timeout time.Durati
 	var tokenErr *clusterTokenError
 	switch {
 	case errors.As(err, &tokenErr):
-		return clusterStartTokenError, tokenErr.err
+		return clusterStartTokenError, "", tokenErr.err
 	case err != nil:
-		return clusterStartUnconfirmed, err
+		return clusterStartUnconfirmed, "", err
 	case response.statusCode != http.StatusOK:
-		return startNotAccepted(response.statusCode), fmt.Errorf("could not deploy cluster : %s. %s", response.status, string(response.body))
+		return startNotAccepted(response.statusCode), "", fmt.Errorf("could not deploy cluster : %s. %s", response.status, string(response.body))
 	}
-	return clusterStarted, nil
+	var deployment struct {
+		Id string `json:"id"`
+	}
+	_ = json.Unmarshal(response.body, &deployment)
+	return clusterStarted, deployment.Id, nil
 }
 
 type adminResponse struct {
@@ -773,12 +1038,7 @@ func postClusterDeployment(url string, dryRunDisabled bool, timeout time.Duratio
 	return &adminResponse{statusCode: res.StatusCode, status: res.Status, body: result}, nil
 }
 
-func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(qoveryClient **qovery.APIClient, clusterId string, dryRunDisabled bool) (clusterStart, error) {
-	if !dryRunDisabled {
-		utils.Println("dry-run-disabled is false: skip cluster upgrade")
-		return clusterStarted, nil
-	}
-
+func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(qoveryClient **qovery.APIClient, clusterId string) (clusterStart, error) {
 	var tokenErr error
 	_, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
 		if needToRefetchClient {
