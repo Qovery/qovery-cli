@@ -16,10 +16,10 @@ import (
 
 const (
 	clusterHistoryReadTimeout = 30 * time.Second
-	// DefaultClusterDeployDryRunTimeout and the others are the defaults of `admin cluster deploy --timeout` and `--max-duration`
-	DefaultClusterDeployDryRunTimeout = 45 * time.Minute
-	DefaultClusterDeployTimeout       = 90 * time.Minute
-	DefaultClusterDeployMaxDuration   = 70 * time.Minute
+	// defaults of `admin cluster deploy --timeout` and `--max-duration`
+	defaultClusterDeployDryRunTimeout = 45 * time.Minute
+	defaultClusterDeployTimeout       = 90 * time.Minute
+	defaultClusterDeployMaxDuration   = 70 * time.Minute
 )
 
 // ClusterDeployDeadlines returns the timeout of each cluster and the budget of the whole run (0 = none) in effect.
@@ -27,15 +27,15 @@ const (
 func ClusterDeployDeadlines(timeout time.Duration, timeoutSet bool, maxDuration time.Duration, maxDurationSet bool, dryRunDisabled bool, upgrade bool, noConfirm bool) (time.Duration, time.Duration, error) {
 	switch {
 	case !timeoutSet && dryRunDisabled:
-		timeout = DefaultClusterDeployTimeout
+		timeout = defaultClusterDeployTimeout
 	case !timeoutSet:
-		timeout = DefaultClusterDeployDryRunTimeout
+		timeout = defaultClusterDeployDryRunTimeout
 	case timeout <= 0:
 		return 0, 0, fmt.Errorf("--timeout must be positive, got %s", timeout)
 	}
 	switch {
 	case !maxDurationSet && noConfirm && !dryRunDisabled && !upgrade:
-		maxDuration = DefaultClusterDeployMaxDuration
+		maxDuration = defaultClusterDeployMaxDuration
 	case !maxDurationSet:
 		maxDuration = 0
 	case maxDuration < 0:

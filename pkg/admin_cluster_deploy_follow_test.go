@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/qovery/qovery-client-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,11 +57,13 @@ const noAnswer = "<no answer>"
 
 // followAPI serves the cluster statuses (always DEPLOYED), the deploy requests (answered with the cluster's
 // deploymentIDs entry, or no id when absent) and each cluster's history reads, which answer the bodies of histories
-// in turn (the last one repeats; "401" and "404" answer that status). It records each request.
+// in turn (the last one repeats; a body of 3 digits answers that status), with serverTime as their Date header when
+// set. It records each request.
 type followAPI struct {
 	mu            sync.Mutex
 	histories     map[string][]string
 	deploymentIDs map[string]string
+	serverTime    time.Time
 	historyReads  map[string]int
 	requests      []string
 }
@@ -80,8 +84,11 @@ func (api *followAPI) handler(w http.ResponseWriter, r *http.Request) {
 		bodies := api.histories[clusterID]
 		body := bodies[min(api.historyReads[clusterID], len(bodies)-1)]
 		api.historyReads[clusterID]++
-		if body == "401" || body == "404" {
-			w.WriteHeader(map[string]int{"401": http.StatusUnauthorized, "404": http.StatusNotFound}[body])
+		if !api.serverTime.IsZero() {
+			w.Header().Set("Date", api.serverTime.UTC().Format(http.TimeFormat))
+		}
+		if status, err := strconv.Atoi(body); err == nil && len(body) == 3 {
+			w.WriteHeader(status)
 			return
 		}
 		_, _ = w.Write([]byte(body))
@@ -324,6 +331,7 @@ func TestDeployEndsANeverRunDeploymentWithoutResult(t *testing.T) {
 func TestDeployEndsALostRowWithoutResult(t *testing.T) {
 	for name, histories := range map[string][]string{
 		"missing twice": {baselineHistory, historyJSON(rowJSON("d-new", "ONGOING", newRowTime)), baselineHistory, "{}", historyJSON(rowJSON("d-new", "SUCCESS", newRowTime))},
+		"403":           {baselineHistory, "403"},
 		"404":           {baselineHistory, "404"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -381,6 +389,68 @@ func TestDeployFollowsTheOwnNewRowOfAStartWithNoAnswer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"c-1=DEPLOYED"}, statusesOf(result.ProcessedClusters))
 	assert.Empty(t, result.ClustersWithoutResult)
+}
+
+func TestDeployMatchesARowOfAStartWithNoAnswerByTheDateOfTheReadBeforeTheStart(t *testing.T) {
+	// the start is at 2026-12-30T12:00:00Z: with no Date header, a row from a minute before it on would be followed
+	for name, tc := range map[string]struct {
+		serverTime, rowTime string
+		expected            []string
+	}{
+		"created before the Date, after the start": {"2099-01-02T00:00:00Z", newRowTime, nil},
+		"created at the Date, before the start":    {"2026-06-01T00:00:00Z", "2026-06-01T00:00:00Z", []string{"c-1=DEPLOYED"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := setupFollow(t, map[string][]string{"c-1": {
+				baselineHistory,
+				historyJSON(rowJSON("d-own", "ONGOING", tc.rowTime), rowJSON("d-old", "SUCCESS", oldRowTime)),
+				historyJSON(rowJSON("d-own", "SUCCESS", tc.rowTime), rowJSON("d-old", "SUCCESS", oldRowTime)),
+			}}, map[string]string{"c-1": noAnswer})
+			serverTime, err := time.Parse(time.RFC3339, tc.serverTime)
+			require.NoError(t, err)
+			api.serverTime = serverTime
+
+			result, err := followService(t, true, 1, "batch", time.Hour, 0).Deploy(followedClusters("c-1"))
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, statusesOf(result.ProcessedClusters))
+			if tc.expected == nil {
+				assert.Equal(t, []string{"c-1=START_UNCONFIRMED"}, statusesOf(result.ClustersWithoutResult))
+			}
+		})
+	}
+}
+
+func TestDeployDoesNotCountAFailedReadAsAMissForAStartWithNoID(t *testing.T) {
+	setupFollow(t, map[string][]string{"c-1": {
+		baselineHistory,
+		"500",
+		"500",
+		historyJSON(rowJSON("d-own", "SUCCESS", newRowTime), rowJSON("d-old", "SUCCESS", oldRowTime)),
+	}}, map[string]string{})
+
+	result, err := followService(t, true, 1, "batch", time.Hour, 0).Deploy(followedClusters("c-1"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c-1=DEPLOYED"}, statusesOf(result.ProcessedClusters))
+	assert.Empty(t, result.ClustersWithoutResult)
+}
+
+func TestDeployBoundsEachHistoryReadBy30sAndByTheBudgetLeft(t *testing.T) {
+	setupFollow(t, map[string][]string{"c-1": {baselineHistory, historyJSON(rowJSON("d-1", "ONGOING", newRowTime))}}, map[string]string{"c-1": "d-1"})
+	service := followService(t, true, 1, "on-the-fly", time.Hour, 10*time.Minute+10*time.Second)
+	var timeouts []time.Duration
+	service.readHistory = func(qoveryClient **qovery.APIClient, cluster ClusterDetails, timeout time.Duration) (*clusterDeploymentHistory, error) {
+		timeouts = append(timeouts, timeout)
+		return readClusterDeploymentHistory(qoveryClient, cluster, timeout)
+	}
+
+	result, err := service.Deploy(followedClusters("c-1"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c-1=TIMED_OUT"}, statusesOf(result.ClustersWithoutResult))
+	assert.Equal(t, []time.Duration{30 * time.Second, 30 * time.Second, 10 * time.Second}, timeouts,
+		"the read before the start and the checks at 5 and 10 minutes, the last one with 10 s of budget left")
 }
 
 func TestDeployNeverTakesSomeoneElsesRowForAStartWithNoAnswer(t *testing.T) {

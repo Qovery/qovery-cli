@@ -440,8 +440,9 @@ type AdminClusterBatchDeployServiceImpl struct {
 	// MaxDuration the budget of the whole run, 0 for none
 	MaxDuration time.Duration
 
-	now   func() time.Time
-	sleep func(time.Duration)
+	now         func() time.Time
+	sleep       func(time.Duration)
+	readHistory func(qoveryClient **qovery.APIClient, cluster ClusterDetails, timeout time.Duration) (*clusterDeploymentHistory, error)
 }
 
 func NewAdminClusterBatchDeployServiceImpl(
@@ -489,6 +490,7 @@ func NewAdminClusterBatchDeployServiceImpl(
 		MaxDuration:                 maxDuration,
 		now:                         time.Now,
 		sleep:                       time.Sleep,
+		readHistory:                 readClusterDeploymentHistory,
 	}, nil
 }
 
@@ -734,7 +736,7 @@ func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err erro
 	if run.budgetReached() {
 		return false, nil
 	}
-	history, err := readClusterDeploymentHistory(&run.client, cluster, run.withinBudget(clusterHistoryReadTimeout))
+	history, err := service.readHistory(&run.client, cluster, run.withinBudget(clusterHistoryReadTimeout))
 	switch {
 	case errors.As(err, &tokenErr):
 		return false, tokenErr.err
@@ -807,7 +809,7 @@ func (run *clusterDeployRun) start(cluster ClusterDetails) (tried bool, err erro
 // checked after the read, so that a final read wins. The error is a failure to get an access token.
 func (run *clusterDeployRun) check(follow *clusterFollow) (ended bool, err error) {
 	prefix := clusterLogPrefix(follow.cluster)
-	history, err := readClusterDeploymentHistory(&run.client, follow.cluster, run.withinBudget(clusterHistoryReadTimeout))
+	history, err := run.service.readHistory(&run.client, follow.cluster, run.withinBudget(clusterHistoryReadTimeout))
 	var tokenErr *clusterTokenError
 	var goneErr *clusterHistoryGoneError
 	switch {

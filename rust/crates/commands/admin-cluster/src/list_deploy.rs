@@ -659,10 +659,13 @@ struct Api {
 }
 
 impl Api {
-    fn client(&mut self) -> &mut qovery_api::Client {
-        self.client
-            .as_mut()
-            .expect("the client is fetched at the start of each round")
+    /// The client of the round, fetched when no round fetched one yet.
+    fn client(&mut self) -> Result<&mut qovery_api::Client, String> {
+        let client = match self.client.take() {
+            Some(client) => client,
+            None => qovery_core::client::get_client()?,
+        };
+        Ok(self.client.insert(client))
     }
 }
 
@@ -672,20 +675,20 @@ impl DeployApi for Api {
         Ok(())
     }
     fn status(&mut self, cluster: &ClusterDetails) -> Result<Result<String, String>, String> {
-        cluster_status(self.client(), cluster)
+        cluster_status(self.client()?, cluster)
     }
     fn history(
         &mut self,
         cluster: &ClusterDetails,
         timeout: Duration,
     ) -> Result<Result<History, HistoryError>, String> {
-        cluster_history(self.client(), cluster, timeout)
+        cluster_history(self.client()?, cluster, timeout)
     }
     fn deploy(&mut self, cluster_id: &str, dry_run_disabled: bool) -> Result<Start, String> {
         deploy_cluster(cluster_id, dry_run_disabled)
     }
     fn upgrade(&mut self, cluster_id: &str) -> Result<Start, String> {
-        upgrade_cluster(self.client(), cluster_id)
+        upgrade_cluster(self.client()?, cluster_id)
     }
 }
 
@@ -1911,6 +1914,51 @@ mod tests {
     }
 
     #[test]
+    fn history_request_keeps_the_date_header_as_the_server_time() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nDate: Wed, 30 Dec 2026 12:00:30 GMT\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            );
+        });
+        let res = get_history(&url, "Bearer token", Duration::from_secs(10)).unwrap();
+        assert_eq!(res.server_time, Some(at("2026-12-30T12:00:30Z")));
+    }
+
+    #[test]
+    fn history_read_is_gone_on_a_403_or_a_404_and_failed_on_another_error() {
+        let cases: [(&'static [u16], HistoryError); 3] = [
+            (&[403], HistoryError::Gone("403 Forbidden".to_string())),
+            (&[404], HistoryError::Gone("404 Not Found".to_string())),
+            (
+                &[500],
+                HistoryError::Failed("unexpected status 500 Internal Server Error".to_string()),
+            ),
+        ];
+        for (statuses, expected) in cases {
+            let (url, _) = serve_statuses(statuses);
+            let mut client = qovery_api::Client::new("Bearer token", "test", false)
+                .with_base_url(url.trim_end_matches("/cluster/deploy/c-1"));
+            let cluster = ClusterDetails {
+                organization_id: "org-1".into(),
+                cluster_id: "c-1".into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                cluster_history(&mut client, &cluster, Duration::from_secs(10))
+                    .unwrap()
+                    .err(),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
     fn deadlines_by_mode() {
         let min = |m: u64| Duration::from_secs(m * 60);
         // (dry run disabled, upgrade, no confirm) -> (timeout, budget) when no flag is set
@@ -2206,13 +2254,15 @@ mod tests {
     type Histories = Vec<Result<History, HistoryError>>;
 
     /// Serves the cluster statuses (always DEPLOYED), each cluster's history reads (`histories` in turn, the last one
-    /// repeating) and the starts (`starts`, started with no id when absent). Records each request.
+    /// repeating) and the starts (`starts`, started with no id when absent). Records each request, and the timeout of
+    /// each history read.
     #[derive(Default)]
     struct FakeApi {
         histories: BTreeMap<String, Histories>,
         starts: BTreeMap<String, Start>,
         reads: BTreeMap<String, usize>,
         requests: Vec<String>,
+        history_timeouts: Vec<Duration>,
     }
 
     impl FakeApi {
@@ -2251,10 +2301,11 @@ mod tests {
         fn history(
             &mut self,
             cluster: &ClusterDetails,
-            _timeout: Duration,
+            timeout: Duration,
         ) -> Result<Result<History, HistoryError>, String> {
             self.requests
                 .push(format!("history {}", cluster.cluster_id));
+            self.history_timeouts.push(timeout);
             let bodies = &self.histories[&cluster.cluster_id];
             let read = self.reads.entry(cluster.cluster_id.clone()).or_default();
             let body = bodies[(*read).min(bodies.len() - 1)].clone();
@@ -2407,11 +2458,8 @@ mod tests {
             history(vec![]),
             history(vec![row("d-new", "SUCCESS", NEW)]),
         ];
-        let gone = vec![
-            baseline(),
-            Err(HistoryError::Gone("404 Not Found".to_string())),
-        ];
-        for histories in [missing_twice, gone] {
+        let gone = |status: &str| vec![baseline(), Err(HistoryError::Gone(status.to_string()))];
+        for histories in [missing_twice, gone("403 Forbidden"), gone("404 Not Found")] {
             let mut api = FakeApi::new(vec![("c-1", histories)], vec![("c-1", started("d-new"))]);
             let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
             assert!(result.processed.is_empty());
@@ -2499,6 +2547,110 @@ mod tests {
         let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
         assert_eq!(statuses(&result.processed), vec!["c-1=DEPLOYED"]);
         assert!(result.without_result.is_empty());
+    }
+
+    #[test]
+    fn a_start_with_no_answer_matches_a_row_by_the_date_of_the_read_before_the_start() {
+        // the start is now: with no Date header, a row from a minute before it on would be followed
+        for (server_time, row_time, expected_processed, expected_without_result) in [
+            (
+                "2099-01-02T00:00:00Z",
+                NEW,
+                vec![],
+                vec!["c-1=START_UNCONFIRMED"],
+            ),
+            (
+                "2026-06-01T00:00:00Z",
+                "2026-06-01T00:00:00Z",
+                vec!["c-1=DEPLOYED"],
+                vec![],
+            ),
+        ] {
+            let read = |action_status: &str| {
+                Ok(History {
+                    rows: vec![
+                        row("d-own", action_status, row_time),
+                        row("d-old", "SUCCESS", OLD),
+                    ],
+                    server_time: Some(at(server_time)),
+                })
+            };
+            let before_the_start = Ok(History {
+                rows: vec![row("d-old", "SUCCESS", OLD)],
+                server_time: Some(at(server_time)),
+            });
+            let mut api = FakeApi::new(
+                vec![(
+                    "c-1",
+                    vec![before_the_start, read("ONGOING"), read("SUCCESS")],
+                )],
+                vec![("c-1", no_answer())],
+            );
+            let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
+            assert_eq!(
+                statuses(&result.processed),
+                expected_processed,
+                "{server_time}"
+            );
+            assert_eq!(
+                statuses(&result.without_result),
+                expected_without_result,
+                "{server_time}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_read_is_not_a_miss_for_a_start_with_no_id() {
+        let failed = || Err(HistoryError::Failed("unexpected status 500".to_string()));
+        let mut api = FakeApi::new(
+            vec![(
+                "c-1",
+                vec![
+                    baseline(),
+                    failed(),
+                    failed(),
+                    history(vec![
+                        row("d-own", "SUCCESS", NEW),
+                        row("d-old", "SUCCESS", OLD),
+                    ]),
+                ],
+            )],
+            vec![],
+        );
+        let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
+        assert_eq!(statuses(&result.processed), vec!["c-1=DEPLOYED"]);
+        assert!(result.without_result.is_empty());
+    }
+
+    #[test]
+    fn each_history_read_is_bounded_by_30s_and_by_the_budget_left() {
+        let mut api = FakeApi::new(
+            vec![(
+                "c-1",
+                vec![baseline(), history(vec![row("d-1", "ONGOING", NEW)])],
+            )],
+            vec![("c-1", started("d-1"))],
+        );
+        let service = DeployService::new(
+            true,
+            1,
+            300,
+            "on-the-fly",
+            "",
+            true,
+            Duration::from_secs(3600),
+            Duration::from_secs(10 * 60 + 10),
+        )
+        .unwrap();
+        let result = deploy(&service, &mut api, &["c-1"]);
+        assert_eq!(statuses(&result.without_result), vec!["c-1=TIMED_OUT"]);
+        let s = Duration::from_secs;
+        assert_eq!(
+            api.history_timeouts,
+            vec![s(30), s(30), s(10)],
+            "the read before the start and the checks at 5 and 10 minutes, the last one with 10 s of budget left"
+        );
     }
 
     #[test]
