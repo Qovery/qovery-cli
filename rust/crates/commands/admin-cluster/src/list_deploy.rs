@@ -991,6 +991,24 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_with_no_answer_is_unconfirmed() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = closed.local_addr().unwrap();
+        drop(closed);
+        // SAFETY: no other test of this crate reads or writes QOVERY_API_URL
+        unsafe { std::env::set_var("QOVERY_API_URL", format!("http://{addr}")) };
+        let mut client = qovery_api::Client::new("Bearer token", "test", false);
+        unsafe { std::env::remove_var("QOVERY_API_URL") };
+
+        assert_eq!(
+            upgrade_cluster(&mut client, "c-1", true),
+            Ok(Start::Unconfirmed(format!(
+                "Post \"http://{addr}/cluster/c-1/upgrade\": dial tcp {addr}: connect: connection refused"
+            )))
+        );
+    }
+
+    #[test]
     fn start_without_a_token_is_a_command_error() {
         let (url, requests) = serve_statuses(&[200]);
         let started = start_cluster_deployment(

@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/qovery/qovery-cli/utils"
 )
 
 // deployAPI serves the organization probe of utils.GetAccessToken, the cluster status, and the deploy request,
@@ -129,4 +131,21 @@ func TestStartClusterDeploymentWithoutATokenStopsTheCommand(t *testing.T) {
 
 	assert.Equal(t, clusterStartTokenError, start)
 	assert.Error(t, err)
+}
+
+func TestUpgradeWithNoAnswerIsUnconfirmed(t *testing.T) {
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := closed.Addr().String()
+	require.NoError(t, closed.Close())
+	t.Setenv("QOVERY_API_URL", "http://"+addr)
+	client := utils.GetQoveryClient("Bearer", "token")
+	service, err := NewAdminClusterBatchDeployServiceImpl(true, 1, 0, "batch", "1.36", true)
+	require.NoError(t, err)
+
+	start, err := service.upgradeCluster(&client, "c-1", true)
+
+	assert.Equal(t, clusterStartUnconfirmed, start)
+	require.Error(t, err)
+	assert.Equal(t, `Post "http://`+addr+`/cluster/c-1/upgrade": dial tcp `+addr+`: connect: connection refused`, err.Error())
 }
