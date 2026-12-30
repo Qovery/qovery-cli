@@ -498,8 +498,7 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
-     "POST /cluster/c-1/upgrade",
-     "GET /organization/org-1/cluster/c-1/status"
+     "POST /cluster/c-1/upgrade"
     ]
    }
   },
@@ -757,6 +756,518 @@
      "body": {}
     }
    ]
+  },
+  {
+   "name": "cluster deploy trigger refused",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 400,
+     "body": {
+      "message": "bad request"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 400 Bad Request.",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy every cluster refused",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 400,
+     "body": {
+      "message": "bad request"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "No more deployment to process\n2 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "POST /cluster/deploy/c-2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy status 500 while polling",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      },
+      {
+       "status": 500,
+       "body": {
+        "message": "boom"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYMENT_ERROR",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the cluster status, trying again at the next check: 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy status 204 while polling",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      },
+      {
+       "status": 204
+      },
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Cannot read the cluster status, trying again at the next check: unexpected status 204 No Content\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy status 500 before the start",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 500,
+     "body": {
+      "message": "boom"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Not started: cannot read the cluster status: 500 Internal Server Error\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-2/status",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-2/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy status 204 before the start",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 204
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Not started: cannot read the cluster status: unexpected status 204 No Content\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy status empty before the start",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Not started: cannot read the cluster status: empty response body\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy two clusters end in the same check",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-2",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-2",
+        "status": "DEPLOYMENT_ERROR",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n[Organization 'my-org' - Cluster 'beta'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-2/status"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy token error in the loop",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "env": {
+    "QOVERY_CLI_ACCESS_TOKEN": ""
+   },
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 500,
+       "body": {
+        "message": "boom"
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "could not validate the access token: 500 Internal Server Error",
+    "requests": [
+     "GET /organization",
+     "GET /organization",
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization"
+    ]
+   }
   },
   {
    "name": "cluster deploy too many parallel runs",

@@ -9,6 +9,7 @@ use qovery_cobra::{Command, Ctx, Flag};
 use qovery_log::{fatih, println};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 const FILTERS_USAGE: &str =
     "Value(s) to filter the property selected separated by comma when multiple values are defined";
@@ -408,19 +409,15 @@ impl DeployService {
         println("-------------------------------------------");
     }
 
-    fn deploy(
-        &self,
-        clusters: &[ClusterDetails],
-    ) -> Result<(Vec<ClusterDetails>, Vec<ClusterDetails>), String> {
+    fn deploy(&self, clusters: &[ClusterDetails]) -> Result<DeployResult, String> {
         if !self.dry_run_disabled {
             println(
                 "dry-run-disabled is false: trigger cluster deployment dry-run mode (no changes will be made)",
             );
         }
-        let mut processed: Vec<ClusterDetails> = Vec::new();
-        // Go map: iteration order is random, insertion order is kept here
+        let mut result = DeployResult::default();
+        // in trigger order
         let mut deploying: Vec<ClusterDetails> = Vec::new();
-        let mut pending: Vec<ClusterDetails> = Vec::new();
         let mut index: i64 = -1;
         let last = clusters.len() as i64 - 1;
         loop {
@@ -445,35 +442,62 @@ impl DeployService {
                 while i < self.parallel_run {
                     index += 1;
                     let mut cluster = clusters[index as usize].clone();
-                    let status = cluster_status(&mut client, &cluster)?;
-                    if is_terminal_cluster_state(&status) {
-                        println(format!(
-                            "[Organization '{}' - Cluster '{}'] - Starting deployment - https://console.qovery.com/organization/{}/cluster/{}/cluster-logs",
-                            cluster.organization_name,
-                            cluster.cluster_name,
-                            cluster.organization_id,
-                            cluster.cluster_id
-                        ));
-                        let res = if self.upgrade_cluster_new_k8s_version.is_some() {
-                            upgrade_cluster(&mut client, &cluster.cluster_id, self.dry_run_disabled)
-                        } else {
-                            deploy_cluster(&cluster.cluster_id, self.dry_run_disabled)
-                        };
-                        if let Err(e) = res {
-                            println(fatih::red(&format!(
-                                "[Organization '{}' - Cluster '{}'] - Error on deploy: {} ",
+                    match cluster_status(&mut client, &cluster)? {
+                        Err(e) => {
+                            println(format!(
+                                "[Organization '{}' - Cluster '{}'] - Not started: cannot read the cluster status: {}",
                                 cluster.organization_name, cluster.cluster_name, e
-                            )));
+                            ));
+                            cluster.current_status = "NOT_STARTED".to_string();
+                            result.without_result.push(cluster);
                         }
-                        cluster.current_status = "DEPLOYING".to_string();
-                        deploying.retain(|c| c.cluster_id != cluster.cluster_id);
-                        deploying.push(cluster);
-                    } else {
-                        println(format!(
-                            "[Organization '{}' - Cluster '{}'] - Cluster's state is '{}' (not a terminal state), sending it to waiting queue to be processed later",
-                            cluster.organization_name, cluster.cluster_name, status
-                        ));
-                        pending.push(cluster);
+                        Ok(status) if is_terminal_cluster_state(&status) => {
+                            println(format!(
+                                "[Organization '{}' - Cluster '{}'] - Starting deployment - https://console.qovery.com/organization/{}/cluster/{}/cluster-logs",
+                                cluster.organization_name,
+                                cluster.cluster_name,
+                                cluster.organization_id,
+                                cluster.cluster_id
+                            ));
+                            let start = if self.upgrade_cluster_new_k8s_version.is_some() {
+                                upgrade_cluster(
+                                    &mut client,
+                                    &cluster.cluster_id,
+                                    self.dry_run_disabled,
+                                )?
+                            } else {
+                                deploy_cluster(&cluster.cluster_id, self.dry_run_disabled)?
+                            };
+                            match start {
+                                Start::Refused(e) => {
+                                    println(fatih::red(&format!(
+                                        "[Organization '{}' - Cluster '{}'] - Error on deploy: {} ",
+                                        cluster.organization_name, cluster.cluster_name, e
+                                    )));
+                                    cluster.current_status = "TRIGGER_REFUSED".to_string();
+                                    result.without_result.push(cluster);
+                                }
+                                Start::Unconfirmed(e) => {
+                                    println(format!(
+                                        "[Organization '{}' - Cluster '{}'] - Start not confirmed: {}; it may run server-side, not started again",
+                                        cluster.organization_name, cluster.cluster_name, e
+                                    ));
+                                    cluster.current_status = "START_UNCONFIRMED".to_string();
+                                    result.without_result.push(cluster);
+                                }
+                                Start::Started => {
+                                    cluster.current_status = "DEPLOYING".to_string();
+                                    deploying.push(cluster);
+                                }
+                            }
+                        }
+                        Ok(status) => {
+                            println(format!(
+                                "[Organization '{}' - Cluster '{}'] - Cluster's state is '{}' (not a terminal state), sending it to waiting queue to be processed later",
+                                cluster.organization_name, cluster.cluster_name, status
+                            ));
+                            result.pending.push(cluster);
+                        }
                     }
                     if index == last {
                         break;
@@ -487,12 +511,22 @@ impl DeployService {
                 self.refresh_delay
             ));
             if self.refresh_delay > 0 {
-                std::thread::sleep(std::time::Duration::from_secs(self.refresh_delay as u64));
+                std::thread::sleep(Duration::from_secs(self.refresh_delay as u64));
             }
 
-            let mut finished: Vec<String> = Vec::new();
-            for cluster in deploying.iter_mut() {
-                let status = cluster_status(&mut client, cluster)?;
+            let mut still_deploying = Vec::new();
+            for mut cluster in std::mem::take(&mut deploying) {
+                let status = match cluster_status(&mut client, &cluster)? {
+                    Ok(status) => status,
+                    Err(e) => {
+                        println(format!(
+                            "[Organization '{}' - Cluster '{}'] - Cannot read the cluster status, trying again at the next check: {}",
+                            cluster.organization_name, cluster.cluster_name, e
+                        ));
+                        still_deploying.push(cluster);
+                        continue;
+                    }
+                };
                 cluster.current_status = status.clone();
                 if is_terminal_cluster_state(&status) || status == "INTERNAL_ERROR" {
                     println(cluster_status_color(
@@ -502,20 +536,42 @@ impl DeployService {
                             cluster.organization_name, cluster.cluster_name, status
                         ),
                     ));
-                    processed.push(cluster.clone());
-                    finished.push(cluster.cluster_id.clone());
+                    result.processed.push(cluster);
+                } else {
+                    still_deploying.push(cluster);
                 }
             }
-            deploying.retain(|c| !finished.contains(&c.cluster_id));
+            deploying = still_deploying;
 
             if deploying.is_empty() && index == last {
                 break;
             }
         }
         println("No more deployment to process");
-        Ok((processed, pending))
+        Ok(result)
     }
 }
+
+/// `ClusterBatchDeployResult`.
+#[derive(Default)]
+struct DeployResult {
+    processed: Vec<ClusterDetails>,
+    pending: Vec<ClusterDetails>,
+    /// Tried, but whose deployment end is unknown: refused, not confirmed or not started.
+    without_result: Vec<ClusterDetails>,
+}
+
+/// How the request that starts a cluster deployment or upgrade ended.
+#[derive(Debug, PartialEq)]
+enum Start {
+    Started,
+    /// The API answered with an error: nothing runs.
+    Refused(String),
+    /// No answer (network error, timeout): the deployment may run server-side.
+    Unconfirmed(String),
+}
+
+const START_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub use qovery_services::is_terminal_cluster_state;
 
@@ -580,87 +636,133 @@ fn decode_cluster_status(body: &[u8]) -> Result<String, String> {
     Ok(status)
 }
 
-/// `GetClusterStatus` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`; Go returns the error (or nil)
-/// whenever the response is missing or not a 200.
+/// `readClusterStatus`: `GetClusterStatus` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`.
+/// The outer error is a failure to get a new access token, which ends the command; the inner one a failed read.
 fn cluster_status(
     client: &mut qovery_api::Client,
     cluster: &ClusterDetails,
-) -> Result<String, String> {
+) -> Result<Result<String, String>, String> {
     let path = format!(
         "/organization/{}/cluster/{}/status",
         cluster.organization_id, cluster.cluster_id
     );
+    let mut token_error = None;
     let res =
         qovery_cmd_auth::service::retry_qovery_client_api_request_on_unauthorized(|refetch| {
             if refetch {
-                *client = qovery_core::client::get_client().map_err(qovery_api::ApiError::new)?;
+                *client = qovery_core::client::get_client().map_err(|e| {
+                    token_error = Some(e.clone());
+                    qovery_api::ApiError::new(e)
+                })?;
             }
             client.execute(Method::GET, &path, &[], None)
-        })
-        .map_err(|e| e.to_string())?;
-    let status = decode_cluster_status(&res.body)?;
-    if res.status > 200 {
-        // Go: `return nil, err` with a nil error: the caller dereferences a nil result and panics
-        return Err(String::new());
+        });
+    if let Some(e) = token_error {
+        return Err(e);
     }
-    Ok(status)
-}
-
-/// `execAdminRequest` + `deployCluster`.
-fn deploy_cluster(cluster_id: &str, dry_run_disabled: bool) -> Result<(), String> {
-    let url = format!("{}/cluster/deploy/{}", admin_url(), cluster_id);
-    let exec = || -> crate::common::HttpResponse {
-        let auth = match authorization() {
-            Ok(a) => a,
-            Err(e) => {
-                qovery_log::println_error(e);
-                qovery_core::exit(0)
-            }
-        };
-        let body = format!(
-            "{{ \"metadata\": {{ \"dry_run_deploy\": {} }} }}",
-            !dry_run_disabled
-        );
-        match admin_request(Method::POST, &url, &auth, Some(body.into_bytes())) {
-            Ok(r) => r,
-            Err(e) => qovery_log::logrus::fatal(e),
-        }
+    let res = match res {
+        Ok(res) => res,
+        Err(e) => return Ok(Err(e.to_string())),
     };
-    let mut res = exec();
-    if res.status == 401 {
-        qovery_cmd_auth::service::do_request_user_to_authenticate(false, true);
-        res = exec();
+    let status = match decode_cluster_status(&res.body) {
+        Ok(status) => status,
+        Err(e) => return Ok(Err(e)),
+    };
+    if res.status > 200 {
+        return Ok(Err(format!("unexpected status {}", res.status_line())));
     }
-    if res.status != 200 {
-        return Err(format!(
-            "could not deploy cluster : {}. {}",
-            res.status_line(),
-            res.text()
-        ));
+    if res.body.is_empty() {
+        return Ok(Err("empty response body".to_string()));
     }
-    Ok(())
+    Ok(Ok(status))
 }
 
-/// `UpgradeCluster` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`.
+/// `deployCluster`. The error is a failure to get the access token.
+fn deploy_cluster(cluster_id: &str, dry_run_disabled: bool) -> Result<Start, String> {
+    start_cluster_deployment(
+        &format!("{}/cluster/deploy/{}", admin_url(), cluster_id),
+        dry_run_disabled,
+        START_TIMEOUT,
+        authorization,
+        || qovery_cmd_auth::service::do_request_user_to_authenticate(false, true),
+    )
+}
+
+/// `startClusterDeployment`: the deploy request, with one sign-in and retry on a 401.
+fn start_cluster_deployment(
+    url: &str,
+    dry_run_disabled: bool,
+    timeout: Duration,
+    mut authorization: impl FnMut() -> Result<String, String>,
+    request_user_to_authenticate: impl FnOnce(),
+) -> Result<Start, String> {
+    let body = format!(
+        "{{ \"metadata\": {{ \"dry_run_deploy\": {} }} }}",
+        !dry_run_disabled
+    );
+    let mut post = || -> Result<Result<crate::common::HttpResponse, String>, String> {
+        let auth = authorization()?;
+        Ok(crate::common::http_request(
+            Method::POST,
+            url,
+            &[
+                ("Authorization", &auth),
+                ("Content-Type", "application/json"),
+            ],
+            Some(body.clone().into_bytes()),
+            Some(timeout),
+        ))
+    };
+    let mut res = post()?;
+    if matches!(&res, Ok(r) if r.status == 401) {
+        request_user_to_authenticate();
+        res = post()?;
+    }
+    Ok(match res {
+        Err(e) => Start::Unconfirmed(e),
+        Ok(r) if r.status != 200 => Start::Refused(format!(
+            "could not deploy cluster : {}. {}",
+            r.status_line(),
+            r.text()
+        )),
+        Ok(_) => Start::Started,
+    })
+}
+
+/// `UpgradeCluster` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`. The error is a failure to get a new
+/// access token.
 fn upgrade_cluster(
     client: &mut qovery_api::Client,
     cluster_id: &str,
     dry_run_disabled: bool,
-) -> Result<(), String> {
+) -> Result<Start, String> {
     if !dry_run_disabled {
         println("dry-run-disabled is false: skip cluster upgrade");
-        return Ok(());
+        return Ok(Start::Started);
     }
     let path = format!("/cluster/{cluster_id}/upgrade");
+    let mut token_error = None;
     let res =
         qovery_cmd_auth::service::retry_qovery_client_api_request_on_unauthorized(|refetch| {
             if refetch {
-                *client = qovery_core::client::get_client().map_err(qovery_api::ApiError::new)?;
+                *client = qovery_core::client::get_client().map_err(|e| {
+                    token_error = Some(e.clone());
+                    qovery_api::ApiError::new(e)
+                })?;
             }
             client.execute(Method::POST, &path, &[], None)
-        })
-        .map_err(|e| e.to_string())?;
-    decode_cluster_status(&res.body).map(|_| ())
+        });
+    if let Some(e) = token_error {
+        return Err(e);
+    }
+    Ok(match res {
+        Err(e) if e.status.is_none() => Start::Unconfirmed(e.to_string()),
+        Err(e) => Start::Refused(e.to_string()),
+        Ok(r) if r.status != 200 => {
+            Start::Refused(format!("unexpected status {}", r.status_line()))
+        }
+        Ok(_) => Start::Started,
+    })
 }
 
 fn run_deploy(ctx: &Ctx) {
@@ -705,27 +807,25 @@ fn deploy_clusters_by_batch(
             return Ok(());
         }
     }
-    let (processed, pending) = match deploy.deploy(&clusters) {
-        Ok(r) => r,
-        Err(e) if e.is_empty() => {
-            // Go dereferences a nil result: runtime panic (exit status 2)
-            qovery_log::go_builtin_println(
-                "panic: runtime error: invalid memory address or nil pointer dereference",
-            );
-            qovery_core::exit(2)
-        }
-        Err(e) => return Err(e),
-    };
-    if !pending.is_empty() {
+    let result = deploy.deploy(&clusters)?;
+    if !result.without_result.is_empty() {
+        println(format!(
+            "{} clusters without a deployment result:",
+            result.without_result.len()
+        ));
+        print_clusters_table(&result.without_result);
+    }
+    if !result.pending.is_empty() {
         println(format!(
             "{} clusters not triggered because in non-terminal state (queue not implemented yet):",
-            pending.len()
+            result.pending.len()
         ));
-        print_clusters_table(&pending);
+        print_clusters_table(&result.pending);
     }
-    if !processed.is_empty() {
+    // Printed even with no row once a cluster was tried: engine's parsers need the title to read the refusals
+    if clusters.len() > result.pending.len() {
         println(format!("{} clusters deployed:", clusters.len()));
-        print_clusters_table(&processed);
+        print_clusters_table(&result.processed);
     }
     Ok(())
 }
@@ -770,6 +870,138 @@ mod tests {
                 .unwrap()
                 .starts_with("Filter property 'Foo' not available: valid values are: ")
         );
+    }
+
+    /// Answers each request with the next status of `statuses` (the last one repeats) and records each request.
+    fn serve_statuses(
+        statuses: &'static [u16],
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}/cluster/deploy/c-1",
+            listener.local_addr().unwrap()
+        );
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let mut buf = [0u8; 4096];
+                let read = stream.read(&mut buf).unwrap();
+                seen.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf[..read]).to_string());
+                let status = statuses[n.min(statuses.len() - 1)];
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbody"
+                );
+            }
+        });
+        (url, requests)
+    }
+
+    /// The start request with a token that the sign-in renews.
+    fn start(url: &str, logins: &mut usize) -> Result<Start, String> {
+        let renewed = std::cell::Cell::new(false);
+        start_cluster_deployment(
+            url,
+            false,
+            Duration::from_secs(10),
+            || {
+                let token = if renewed.get() { "renewed" } else { "expired" };
+                Ok(format!("Bearer {token}-token"))
+            },
+            || {
+                *logins += 1;
+                renewed.set(true);
+            },
+        )
+    }
+
+    #[test]
+    fn start_signs_in_again_and_retries_once_on_a_401() {
+        let (url, requests) = serve_statuses(&[401, 200]);
+        let mut logins = 0;
+        assert_eq!(start(&url, &mut logins), Ok(Start::Started));
+        assert_eq!(logins, 1);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("Bearer expired-token"));
+        assert!(requests[1].contains("Bearer renewed-token"));
+        assert!(requests[1].starts_with("POST /cluster/deploy/c-1 "));
+        assert!(requests[1].ends_with("{ \"metadata\": { \"dry_run_deploy\": true } }"));
+    }
+
+    #[test]
+    fn start_is_refused_on_a_second_401_or_another_error() {
+        let (url, requests) = serve_statuses(&[401]);
+        let mut logins = 0;
+        assert_eq!(
+            start(&url, &mut logins),
+            Ok(Start::Refused(
+                "could not deploy cluster : 401 Unauthorized. body".to_string()
+            ))
+        );
+        assert_eq!((logins, requests.lock().unwrap().len()), (1, 2));
+
+        let (url, requests) = serve_statuses(&[400]);
+        assert_eq!(
+            start(&url, &mut logins),
+            Ok(Start::Refused(
+                "could not deploy cluster : 400 Bad Request. body".to_string()
+            ))
+        );
+        assert_eq!((logins, requests.lock().unwrap().len()), (1, 1));
+    }
+
+    #[test]
+    fn start_with_no_answer_is_unconfirmed() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/cluster/deploy/c-1", closed.local_addr().unwrap());
+        drop(closed);
+        let mut logins = 0;
+        assert_eq!(
+            start(&url, &mut logins),
+            Ok(Start::Unconfirmed(format!(
+                "Post \"{url}\": dial tcp {}: connect: connection refused",
+                url.trim_start_matches("http://")
+                    .trim_end_matches("/cluster/deploy/c-1")
+            )))
+        );
+
+        // accepts the connection and never answers
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/cluster/deploy/c-1", silent.local_addr().unwrap());
+        let started = start_cluster_deployment(
+            &url,
+            false,
+            Duration::from_millis(200),
+            || Ok("Bearer token".to_string()),
+            || panic!("no sign-in without a 401"),
+        );
+        assert_eq!(
+            started,
+            Ok(Start::Unconfirmed(format!(
+                "Post \"{url}\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+            )))
+        );
+        drop(silent);
+    }
+
+    #[test]
+    fn start_without_a_token_is_a_command_error() {
+        let (url, requests) = serve_statuses(&[200]);
+        let started = start_cluster_deployment(
+            &url,
+            false,
+            Duration::from_secs(10),
+            || Err("no token".to_string()),
+            || panic!("no sign-in without a 401"),
+        );
+        assert_eq!(started, Err("no token".to_string()));
+        assert!(requests.lock().unwrap().is_empty());
     }
 
     #[test]

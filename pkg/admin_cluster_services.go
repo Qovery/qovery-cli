@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -410,6 +411,8 @@ type ClusterBatchDeployResult struct {
 	ProcessedClusters []ClusterDetails
 	// PendingClusters clusters in the pending queue (their state were not in ready state)
 	PendingClusters []ClusterDetails
+	// ClustersWithoutResult clusters tried but whose deployment end is unknown: refused, not confirmed or not started
+	ClustersWithoutResult []ClusterDetails
 }
 
 type AdminClusterBatchDeployService interface {
@@ -503,12 +506,12 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 		utils.Println("dry-run-disabled is false: trigger cluster deployment dry-run mode (no changes will be made)")
 	}
 
-	// store final state of clusters in a hashmap
 	var processedClusters []ClusterDetails
-	// store the current status for each cluster deployed, to be able to execute next parallel runs
-	currentDeployingClustersByClusterId := make(map[string]ClusterDetails)
+	// clusters being deployed, in trigger order
+	var deployingClusters []ClusterDetails
 	// clusters having a non-terminal state when trying to deploy them
 	var pendingClusters []ClusterDetails
+	var clustersWithoutResult []ClusterDetails
 
 	indexCurrentClusterToDeploy := -1
 	for {
@@ -521,7 +524,7 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 		// boolean to wait for current batch to continue, according to 'execution-mode' command flag
 		waitToTriggerCluster := false
 		if service.CompleteBatchBeforeContinue && indexCurrentClusterToDeploy != -1 {
-			if len(currentDeployingClustersByClusterId) > 0 {
+			if len(deployingClusters) > 0 {
 				waitToTriggerCluster = true
 			} else {
 				utils.Println(fmt.Sprintf("Do you want to continue next batch of %d deployments ?", service.ParallelRun))
@@ -534,44 +537,47 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 		}
 
 		// if enough space to start a new cluster deployment
-		if !waitToTriggerCluster && len(currentDeployingClustersByClusterId) < service.ParallelRun && indexCurrentClusterToDeploy < len(clusters)-1 {
-			// fill the hashmap according to parallel runs
-			for i := len(currentDeployingClustersByClusterId); i < service.ParallelRun; i++ {
+		if !waitToTriggerCluster && len(deployingClusters) < service.ParallelRun && indexCurrentClusterToDeploy < len(clusters)-1 {
+			for i := len(deployingClusters); i < service.ParallelRun; i++ {
 				indexCurrentClusterToDeploy += 1
 
 				// check status in case a deployment has occurred in the meantime
 				cluster := clusters[indexCurrentClusterToDeploy]
 
-				clusterStatus, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
-					if needToRefetchClient {
-						client, errQoveryClient := getQoveryClient()
-						if errQoveryClient != nil {
-							return nil, nil, errQoveryClient
-						}
-						qoveryClient = client
-					}
-					return qoveryClient.ClustersAPI.GetClusterStatus(context.Background(), cluster.OrganizationId, cluster.ClusterId).Execute()
-				})
-				if response == nil || response.StatusCode > 200 || err != nil {
-					return nil, err
-				}
-
-				// Trigger a deployment only when the target status is in terminal state
-				if utils.IsTerminalClusterState(clusterStatus.Status) {
+				status, err := readClusterStatus(&qoveryClient, cluster)
+				var tokenErr *clusterTokenError
+				switch {
+				case errors.As(err, &tokenErr):
+					return nil, tokenErr.err
+				case err != nil:
+					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Not started: cannot read the cluster status: %s", cluster.OrganizationName, cluster.ClusterName, err))
+					cluster.CurrentStatus = "NOT_STARTED"
+					clustersWithoutResult = append(clustersWithoutResult, cluster)
+				case utils.IsTerminalClusterState(qovery.ClusterStateEnum(status)):
+					// Trigger a deployment only when the target status is in terminal state
 					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Starting deployment - https://console.qovery.com/organization/%s/cluster/%s/cluster-logs", cluster.OrganizationName, cluster.ClusterName, cluster.OrganizationId, cluster.ClusterId))
-					var err error
+					var start clusterStart
 					if service.UpgradeClusterNewK8sVersion != nil {
-						err = service.upgradeCluster(&qoveryClient, cluster.ClusterId, service.DryRunDisabled)
+						start, err = service.upgradeCluster(&qoveryClient, cluster.ClusterId, service.DryRunDisabled)
 					} else {
-						err = service.deployCluster(cluster.ClusterId, service.DryRunDisabled)
+						start, err = service.deployCluster(cluster.ClusterId, service.DryRunDisabled)
 					}
-					if err != nil {
+					switch start {
+					case clusterStartTokenError:
+						return nil, err
+					case clusterStartRefused:
 						utils.Println(color.RedString("[Organization '%s' - Cluster '%s'] - Error on deploy: %s ", cluster.OrganizationName, cluster.ClusterName, err))
+						cluster.CurrentStatus = "TRIGGER_REFUSED"
+						clustersWithoutResult = append(clustersWithoutResult, cluster)
+					case clusterStartUnconfirmed:
+						utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Start not confirmed: %s; it may run server-side, not started again", cluster.OrganizationName, cluster.ClusterName, err))
+						cluster.CurrentStatus = "START_UNCONFIRMED"
+						clustersWithoutResult = append(clustersWithoutResult, cluster)
+					default:
+						cluster.CurrentStatus = "DEPLOYING"
+						deployingClusters = append(deployingClusters, cluster)
 					}
-					cluster.CurrentStatus = "DEPLOYING"
-					currentDeployingClustersByClusterId[cluster.ClusterId] = cluster
-				} else {
-					status := fmt.Sprintf("%v", clusterStatus.Status) // only solution to get the underlying enum's string value
+				default:
 					utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Cluster's state is '%s' (not a terminal state), sending it to waiting queue to be processed later", cluster.OrganizationName, cluster.ClusterName, status))
 					pendingClusters = append(pendingClusters, cluster)
 				}
@@ -588,41 +594,32 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 		time.Sleep(time.Duration(service.RefreshDelay) * time.Second)
 
 		// wait for clusters statuses
-		var clustersToRemoveFromMap []string
-		for clusterId, cluster := range currentDeployingClustersByClusterId {
-			clusterStatus, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
-				if needToRefetchClient {
-					client, errQoveryClient := getQoveryClient()
-					if errQoveryClient != nil {
-						return nil, nil, errQoveryClient
-					}
-					qoveryClient = client
-				}
-				return qoveryClient.ClustersAPI.GetClusterStatus(context.Background(), cluster.OrganizationId, cluster.ClusterId).Execute()
-			})
-			if response == nil || response.StatusCode > 200 || err != nil {
-				return nil, err
+		var stillDeployingClusters []ClusterDetails
+		for _, cluster := range deployingClusters {
+			status, err := readClusterStatus(&qoveryClient, cluster)
+			var tokenErr *clusterTokenError
+			if errors.As(err, &tokenErr) {
+				return nil, tokenErr.err
+			}
+			if err != nil {
+				utils.Println(fmt.Sprintf("[Organization '%s' - Cluster '%s'] - Cannot read the cluster status, trying again at the next check: %s", cluster.OrganizationName, cluster.ClusterName, err))
+				stillDeployingClusters = append(stillDeployingClusters, cluster)
+				continue
 			}
 
-			// set cluster status
-			status := fmt.Sprintf("%v", clusterStatus.Status) // only solution to get the underlying enum's string value
 			cluster.CurrentStatus = status
 			// Mark the deployment as finished only if terminal state OR status is "INTERNAL_ERROR" (specific case)
-			if utils.IsTerminalClusterState(clusterStatus.Status) || cluster.CurrentStatus == "INTERNAL_ERROR" {
+			if utils.IsTerminalClusterState(qovery.ClusterStateEnum(status)) || status == "INTERNAL_ERROR" {
 				utils.Println(clusterStatusColor(status).Sprintf("[Organization '%s' - Cluster '%s'] - Cluster deployed with '%s' status ", cluster.OrganizationName, cluster.ClusterName, status))
-
 				processedClusters = append(processedClusters, cluster)
-				clustersToRemoveFromMap = append(clustersToRemoveFromMap, clusterId)
+			} else {
+				stillDeployingClusters = append(stillDeployingClusters, cluster)
 			}
 		}
-
-		// remove deployed clusters
-		for _, clusterId := range clustersToRemoveFromMap {
-			delete(currentDeployingClustersByClusterId, clusterId)
-		}
+		deployingClusters = stillDeployingClusters
 
 		// check if every cluster has been deployed
-		if len(currentDeployingClustersByClusterId) == 0 && indexCurrentClusterToDeploy == len(clusters)-1 {
+		if len(deployingClusters) == 0 && indexCurrentClusterToDeploy == len(clusters)-1 {
 			break
 		}
 	}
@@ -630,9 +627,49 @@ func (service AdminClusterBatchDeployServiceImpl) Deploy(clusters []ClusterDetai
 	utils.Println("No more deployment to process")
 
 	return &ClusterBatchDeployResult{
-		ProcessedClusters: processedClusters,
-		PendingClusters:   pendingClusters,
+		ProcessedClusters:     processedClusters,
+		PendingClusters:       pendingClusters,
+		ClustersWithoutResult: clustersWithoutResult,
 	}, nil
+}
+
+// clusterTokenError is a failure to get an access token: it ends the whole command, not one cluster
+type clusterTokenError struct {
+	err error
+}
+
+func (e *clusterTokenError) Error() string {
+	return e.err.Error()
+}
+
+// readClusterStatus reads the cluster status, with one sign-in and retry on a 401.
+// A failure to get a new access token is returned as a *clusterTokenError.
+func readClusterStatus(qoveryClient **qovery.APIClient, cluster ClusterDetails) (string, error) {
+	var tokenErr error
+	clusterStatus, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
+		if needToRefetchClient {
+			client, errQoveryClient := getQoveryClient()
+			if errQoveryClient != nil {
+				tokenErr = errQoveryClient
+				return nil, nil, errQoveryClient
+			}
+			*qoveryClient = client
+		}
+		return (*qoveryClient).ClustersAPI.GetClusterStatus(context.Background(), cluster.OrganizationId, cluster.ClusterId).Execute()
+	})
+	switch {
+	case tokenErr != nil:
+		return "", &clusterTokenError{err: tokenErr}
+	case err != nil:
+		return "", err
+	case response == nil:
+		return "", errors.New("no response")
+	case response.StatusCode > 200:
+		return "", fmt.Errorf("unexpected status %s", response.Status)
+	case clusterStatus == nil:
+		return "", errors.New("empty response body")
+	}
+	return fmt.Sprintf("%v", clusterStatus.Status), nil // only solution to get the underlying enum's string value
 }
 
 // clusterStatusColor returns the color of the line that ends a cluster deployment, so
@@ -654,35 +691,106 @@ func clusterStatusColor(status string) *color.Color {
 	}
 }
 
-func (service AdminClusterBatchDeployServiceImpl) deployCluster(clusterId string, dryRunDisabled bool) error {
-	adminUrl := utils.GetAdminUrl()
-	response := execAdminRequest(adminUrl+"/cluster/deploy/"+clusterId, http.MethodPost, dryRunDisabled, map[string]string{})
-	if response.StatusCode == 401 {
-		DoRequestUserToAuthenticate(false, true)
-		response = execAdminRequest(adminUrl+"/cluster/deploy/"+clusterId, http.MethodPost, dryRunDisabled, map[string]string{})
-	}
-	if response.StatusCode != 200 {
-		result, _ := io.ReadAll(response.Body)
-		return fmt.Errorf("could not deploy cluster : %s. %s", response.Status, string(result))
-	}
-	return nil
+// clusterStart is how the request that starts a cluster deployment or upgrade ended
+type clusterStart int
+
+const (
+	clusterStarted clusterStart = iota
+	// clusterStartRefused the API answered with an error: nothing runs
+	clusterStartRefused
+	// clusterStartUnconfirmed no answer (network error, timeout): the deployment may run server-side
+	clusterStartUnconfirmed
+	// clusterStartTokenError no access token to send the request: the command stops
+	clusterStartTokenError
+)
+
+const clusterStartTimeout = 60 * time.Second
+
+func (service AdminClusterBatchDeployServiceImpl) deployCluster(clusterId string, dryRunDisabled bool) (clusterStart, error) {
+	return startClusterDeployment(utils.GetAdminUrl()+"/cluster/deploy/"+clusterId, dryRunDisabled, clusterStartTimeout)
 }
 
-func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(qoveryClient **qovery.APIClient, clusterId string, dryRunDisabled bool) error {
-	if !dryRunDisabled {
-		utils.Println("dry-run-disabled is false: skip cluster upgrade")
-		return nil
+// startClusterDeployment sends the deploy request, with one sign-in and retry on a 401
+func startClusterDeployment(url string, dryRunDisabled bool, timeout time.Duration) (clusterStart, error) {
+	response, err := postClusterDeployment(url, dryRunDisabled, timeout)
+	if response != nil && response.statusCode == http.StatusUnauthorized {
+		requestUserToAuthenticate()
+		response, err = postClusterDeployment(url, dryRunDisabled, timeout)
+	}
+	var tokenErr *clusterTokenError
+	switch {
+	case errors.As(err, &tokenErr):
+		return clusterStartTokenError, tokenErr.err
+	case err != nil:
+		return clusterStartUnconfirmed, err
+	case response.statusCode != http.StatusOK:
+		return clusterStartRefused, fmt.Errorf("could not deploy cluster : %s. %s", response.status, string(response.body))
+	}
+	return clusterStarted, nil
+}
+
+type adminResponse struct {
+	statusCode int
+	status     string
+	body       []byte
+}
+
+// postClusterDeployment is this command's own copy of execAdminRequest: a timeout, and errors returned instead of exiting.
+// A failure to get the access token is returned as a *clusterTokenError.
+func postClusterDeployment(url string, dryRunDisabled bool, timeout time.Duration) (*adminResponse, error) {
+	tokenType, token, err := utils.GetAccessToken(false)
+	if err != nil {
+		return nil, &clusterTokenError{err: err}
 	}
 
-	_, _, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
+	body := []byte(`{ "metadata": { "dry_run_deploy": true } }`)
+	if dryRunDisabled {
+		body = []byte(`{ "metadata": { "dry_run_deploy": false } }`)
+	}
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBuffer(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", utils.GetAuthorizationHeaderValue(tokenType, token))
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: timeout}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	result, _ := io.ReadAll(res.Body)
+	return &adminResponse{statusCode: res.StatusCode, status: res.Status, body: result}, nil
+}
+
+func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(qoveryClient **qovery.APIClient, clusterId string, dryRunDisabled bool) (clusterStart, error) {
+	if !dryRunDisabled {
+		utils.Println("dry-run-disabled is false: skip cluster upgrade")
+		return clusterStarted, nil
+	}
+
+	var tokenErr error
+	_, response, err := RetryQoveryClientApiRequestOnUnauthorized(func(needToRefetchClient bool) (*qovery.ClusterStatus, *http.Response, error) {
 		if needToRefetchClient {
 			client, errQoveryClient := getQoveryClient()
 			if errQoveryClient != nil {
+				tokenErr = errQoveryClient
 				return nil, nil, errQoveryClient
 			}
 			*qoveryClient = client
 		}
 		return (*qoveryClient).ClustersAPI.UpgradeCluster(context.Background(), clusterId).Execute()
 	})
-	return err
+	switch {
+	case tokenErr != nil:
+		return clusterStartTokenError, tokenErr
+	case response == nil:
+		return clusterStartUnconfirmed, err
+	case response.StatusCode != http.StatusOK && err != nil:
+		return clusterStartRefused, err
+	case response.StatusCode != http.StatusOK:
+		return clusterStartRefused, fmt.Errorf("unexpected status %s", response.Status)
+	}
+	return clusterStarted, nil
 }
