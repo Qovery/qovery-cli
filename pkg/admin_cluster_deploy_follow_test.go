@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -58,15 +59,17 @@ const noAnswer = "<no answer>"
 // followAPI serves the cluster statuses (always DEPLOYED), the deploy requests (answered with the cluster's
 // deploymentIDs entry, or no id when absent) and each cluster's history reads, which answer the bodies of histories
 // in turn (the last one repeats; a body of 3 digits answers that status), with serverTime as their Date header when
-// set. A status read answers after statusDelay, unless the client gave up first. It records each request.
+// set. A status read answers after statusDelay, unless the client gave up first; with stallStatusBody, it sends the
+// headers and the start of the body at once, and the rest after the delay. It records each request.
 type followAPI struct {
-	mu            sync.Mutex
-	histories     map[string][]string
-	deploymentIDs map[string]string
-	serverTime    time.Time
-	statusDelay   time.Duration
-	historyReads  map[string]int
-	requests      []string
+	mu              sync.Mutex
+	histories       map[string][]string
+	deploymentIDs   map[string]string
+	serverTime      time.Time
+	statusDelay     time.Duration
+	stallStatusBody bool
+	historyReads    map[string]int
+	requests        []string
 }
 
 func (api *followAPI) handler(w http.ResponseWriter, r *http.Request) {
@@ -79,14 +82,21 @@ func (api *followAPI) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/organization":
 		_, _ = w.Write([]byte(organizationListJSON))
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/status"):
-		delay := api.statusDelay
+		delay, stall := api.statusDelay, api.stallStatusBody
 		api.mu.Unlock()
+		body := []byte(deployedClusterStatusJSON)
+		if stall {
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+			_, _ = w.Write(body[:10])
+			w.(http.Flusher).Flush()
+			body = body[10:]
+		}
 		select {
 		case <-r.Context().Done():
 		case <-time.After(delay):
 		}
 		api.mu.Lock()
-		_, _ = w.Write([]byte(deployedClusterStatusJSON))
+		_, _ = w.Write(body)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/deploymentHistoryV2"):
 		clusterID = strings.Split(r.URL.Path, "/")[4]
 		bodies := api.histories[clusterID]
@@ -462,17 +472,52 @@ func TestDeployBoundsEachHistoryReadBy30sAndByTheBudgetLeft(t *testing.T) {
 		"the read before the start and the checks at 5 and 10 minutes, the last one with 10 s of budget left")
 }
 
-func TestDeployEndsAHungStatusReadBeforeTheStartAtTheBudget(t *testing.T) {
-	api := setupFollow(t, map[string][]string{"c-1": {baselineHistory}}, map[string]string{"c-1": "d-1"})
-	api.statusDelay = 5 * time.Second
-	readStarted := time.Now()
-
-	result, err := followService(t, true, 1, "batch", time.Hour, 200*time.Millisecond).Deploy(followedClusters("c-1"))
-
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
 	require.NoError(t, err)
-	assert.Less(t, time.Since(readStarted), api.statusDelay)
-	assert.Equal(t, []string{"c-1=NOT_STARTED"}, statusesOf(result.ClustersWithoutResult))
-	assert.Equal(t, []string{"GET /organization/org-1/cluster/c-1/status"}, api.requestsOf("c-1"))
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	f()
+	require.NoError(t, w.Close())
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+	return string(out)
+}
+
+func TestDeployEndsAHungStatusReadBeforeTheStartAtTheBudget(t *testing.T) {
+	cases := []struct {
+		name      string
+		stallBody bool
+		reason    func() string
+	}{
+		{"no headers", false, func() string {
+			return fmt.Sprintf("Get %q: context deadline exceeded", os.Getenv("QOVERY_API_URL")+"/organization/org-1/cluster/c-1/status")
+		}},
+		// The body read fails, not the request: Go's error is the context's alone.
+		{"headers, then a stalled body", true, func() string { return "context deadline exceeded" }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			api := setupFollow(t, map[string][]string{"c-1": {baselineHistory}}, map[string]string{"c-1": "d-1"})
+			api.statusDelay = 5 * time.Second
+			api.stallStatusBody = c.stallBody
+			var result *ClusterBatchDeployResult
+			var err error
+			readStarted := time.Now()
+
+			out := captureStdout(t, func() {
+				result, err = followService(t, true, 1, "batch", time.Hour, 200*time.Millisecond).Deploy(followedClusters("c-1"))
+			})
+
+			require.NoError(t, err)
+			assert.Less(t, time.Since(readStarted), 2*time.Second, "the read stops at the 200ms budget, far before the server's 5s")
+			assert.Equal(t, []string{"c-1=NOT_STARTED"}, statusesOf(result.ClustersWithoutResult))
+			assert.Equal(t, []string{"GET /organization/org-1/cluster/c-1/status"}, api.requestsOf("c-1"))
+			assert.Contains(t, out, "[Organization '' - Cluster 'c-1'] - Not started: cannot read the cluster status: "+c.reason()+"\n")
+		})
+	}
 }
 
 func TestDeployNeverTakesSomeoneElsesRowForAStartWithNoAnswer(t *testing.T) {

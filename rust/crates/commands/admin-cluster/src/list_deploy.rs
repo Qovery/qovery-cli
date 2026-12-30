@@ -1418,21 +1418,9 @@ fn decode_cluster_status(body: &[u8]) -> Result<String, String> {
     Ok(status)
 }
 
-/// Go bounds the read with a context deadline, whose error has no `Client.Timeout` part.
-fn as_context_deadline(mut e: qovery_api::ApiError) -> qovery_api::ApiError {
-    let stripped = e
-        .message
-        .strip_suffix(" (Client.Timeout exceeded while awaiting headers)")
-        .map(str::to_string);
-    if let Some(message) = stripped {
-        e.message = message;
-    }
-    e
-}
-
 /// `readClusterStatus`: `GetClusterStatus` wrapped in `RetryQoveryClientApiRequestOnUnauthorized`, each request
-/// bounded by `timeout`. The outer error is a failure to get a new access token, which ends the command; the inner
-/// one a failed read.
+/// bounded by `timeout` as Go's context deadline, body read included. The outer error is a failure to get a new
+/// access token, which ends the command; the inner one a failed read.
 fn cluster_status(
     client: &mut qovery_api::Client,
     cluster: &ClusterDetails,
@@ -1461,7 +1449,6 @@ fn cluster_status(
                 .clone()
                 .with_timeout(timeout)?
                 .execute(Method::GET, &path, &[], None)
-                .map_err(as_context_deadline)
         });
     if let Some(e) = token_error {
         return Err(e);
@@ -1993,12 +1980,48 @@ mod tests {
             cluster_status(&mut client, &cluster_c1(), Duration::from_millis(200)),
             Ok(Err(expected.clone()))
         );
-        assert!(read_started.elapsed() < Duration::from_secs(5));
+        let elapsed = read_started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "the read stops at its 200ms, not after {elapsed:?}"
+        );
         assert_eq!(
             cluster_status(&mut client, &cluster_c1(), Duration::ZERO),
             Ok(Err(expected))
         );
         drop(silent);
+    }
+
+    #[test]
+    fn status_read_whose_body_stalls_runs_out_as_a_go_context_deadline() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            // the headers and the start of the body, then nothing for longer than the read's timeout
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n{{\"status\":"
+            );
+            let _ = stream.flush();
+            std::thread::sleep(Duration::from_secs(5));
+        });
+        let mut client =
+            qovery_api::Client::new("Bearer token", "test", false).with_base_url(&base_url);
+
+        let read_started = Instant::now();
+        // Go's error is the body read's alone: the context's, with no method and URL
+        assert_eq!(
+            cluster_status(&mut client, &cluster_c1(), Duration::from_millis(200)),
+            Ok(Err("context deadline exceeded".to_string()))
+        );
+        let elapsed = read_started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "the read stops at its 200ms, not after {elapsed:?}"
+        );
     }
 
     #[test]
