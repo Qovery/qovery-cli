@@ -237,6 +237,9 @@ case("list-nodes bad handshake", ["cluster", "list-nodes", "-c", "cluster-1"])
 case("list-nodes ws refused", ["cluster", "list-nodes", "-c", "cluster-1"], env={"QOVERY_WS_URL": "ws://127.0.0.1:1"})
 case("debug-pod reconnects", ["cluster", "debug-pod", "-c", "cluster-1", "-n", "pool=a b", "-p"], timeout=3)
 case("debug-pod org id", ["cluster", "debug-pod", "-c", "cluster-1", "-o", "org-x"], timeout=3)
+# QOVERY_SHELL_RECONNECT_DELAY turns the 5/10/20/40/60 s waits into 10/20/40/80/120 ms
+case("debug-pod gives up", ["cluster", "debug-pod", "-c", "cluster-1"], env={"QOVERY_SHELL_RECONNECT_DELAY": "10ms"}, timeout=20,
+     expect={"exit": 0, "request_counts": {"GET /shell/debug": 8}, "stderr_counts": {"failed 8 times in a row, last error:": 1}})
 case("debug-pod missing cluster", ["cluster", "debug-pod"])
 
 # preflight (no Kubernetes API reachable: 127.0.0.1:1)

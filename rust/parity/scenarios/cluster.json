@@ -2002,6 +2002,28 @@
    "timeout": 3
   },
   {
+   "name": "debug-pod gives up",
+   "args": [
+    "cluster",
+    "debug-pod",
+    "-c",
+    "cluster-1"
+   ],
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "timeout": 20,
+   "expect": {
+    "exit": 0,
+    "request_counts": {
+     "GET /shell/debug": 8
+    },
+    "stderr_counts": {
+     "failed 8 times in a row, last error:": 1
+    }
+   }
+  },
+  {
    "name": "debug-pod missing cluster",
    "args": [
     "cluster",

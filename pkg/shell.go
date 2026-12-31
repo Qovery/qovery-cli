@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/appscode/go-querystring/query"
 	"github.com/containerd/console"
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/qovery/qovery-cli/utils"
 	log "github.com/sirupsen/logrus"
@@ -25,7 +27,20 @@ import (
 )
 
 const StdinBufferSize = 4096
+
+// ReconnectDelay is the first wait before a reconnect. Each failed attempt in a row doubles the next wait, up to
+// MaxReconnectDelay.
 const ReconnectDelay = 5 * time.Second
+const MaxReconnectDelay = 60 * time.Second
+
+// MaxFailedAttempts in a row end the shell: every attempt passes the gateway's permission check, and each check
+// writes an audit entry.
+const MaxFailedAttempts = 8
+
+// ReconnectDelayEnv overrides ReconnectDelay with a Go duration up to MaxReconnectDelay, the later waits scaling
+// with it.
+const ReconnectDelayEnv = "QOVERY_SHELL_RECONNECT_DELAY"
+
 const PingInterval = 30 * time.Second
 
 // ReadTimeout must be > 2 × PingInterval so that a healthy connection always receives a pong
@@ -103,10 +118,8 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 	}
 
 	relay := shellRelay{
-		dial: func(ctx context.Context) (*websocket.Conn, *http.Response, error) {
-			return createWebsocketConn(ctx, req, path)
-		},
-		reconnectDelay: ReconnectDelay,
+		dial:           newRelayTarget(req, path).dial,
+		reconnectDelay: firstReconnectDelay(),
 		interactive:    interactive,
 		in:             stdinReader,
 		out:            stdoutWriter,
@@ -120,10 +133,12 @@ type shellDialer func(ctx context.Context) (*websocket.Conn, *http.Response, err
 type shellRelay struct {
 	dial           shellDialer
 	reconnectDelay time.Duration
-	interactive    bool
-	in             io.Reader
-	out            io.Writer
-	signals        <-chan os.Signal
+	// sleep waits between two attempts until ctx ends; nil is a timer.
+	sleep       func(ctx context.Context, d time.Duration)
+	interactive bool
+	in          io.Reader
+	out         io.Writer
+	signals     <-chan os.Signal
 }
 
 // openSession is a connection from its successful dial until it ends. In a terminal, input is its own: keys read for
@@ -158,6 +173,17 @@ func (r *shellRelay) run() {
 	stdIn := make(chan []byte)
 	go readUserConsole(ctx, cancel, stop, r.in, r.interactive, stdIn, &open, &normalExit)
 
+	failures := 0
+	retryAfterFailure := func(reason string) {
+		failures++
+		if failures >= MaxFailedAttempts {
+			log.Errorf("Shell connection failed %d times in a row, last error: %s. Run the command again.", failures, reason)
+			cancel()
+			return
+		}
+		r.waitToRetry(ctx, retryDelay(r.reconnectDelay, failures))
+	}
+
 	for {
 		if ctx.Err() != nil || userCancelled.Load() || normalExit.Load() {
 			log.Info("Shell exited, not reconnecting.")
@@ -178,7 +204,7 @@ func (r *shellRelay) run() {
 				continue
 			}
 			log.Errorf("WebSocket connection failed: %v %s", err, requestId)
-			r.waitToRetry(ctx)
+			retryAfterFailure(err.Error())
 			continue
 		}
 		session := &openSession{input: stdIn, ended: make(chan struct{})}
@@ -187,9 +213,11 @@ func (r *shellRelay) run() {
 		}
 		open.Store(session)
 		done := make(chan struct{})
-		go readWebsocketConnection(ctx, cancel, wsConn, requestId, r.out, done, &normalExit)
+		end := &sessionEnd{}
+		go readWebsocketConnection(ctx, cancel, wsConn, requestId, r.out, done, &normalExit, end)
 
 		pingTicker := time.NewTicker(PingInterval)
+		var writeErr error
 
 	wsLoop:
 		for {
@@ -199,13 +227,13 @@ func (r *shellRelay) run() {
 			case <-done:
 				break wsLoop
 			case msg := <-session.input:
-				if err := wsConn.WriteMessage(websocket.BinaryMessage, msg); err != nil {
-					log.Error("Write error:", err)
+				if writeErr = wsConn.WriteMessage(websocket.BinaryMessage, msg); writeErr != nil {
+					log.Error("Write error:", writeErr)
 					break wsLoop
 				}
 			case <-pingTicker.C:
-				if err := wsConn.WriteMessage(websocket.PingMessage, nil); err != nil {
-					log.Error("Ping error:", err)
+				if writeErr = wsConn.WriteMessage(websocket.PingMessage, nil); writeErr != nil {
+					log.Error("Ping error:", writeErr)
 					break wsLoop
 				}
 			}
@@ -227,10 +255,28 @@ func (r *shellRelay) run() {
 		}
 
 		// Do NOT close stdIn — readUserConsole owns it and it is used across reconnects.
-		if ctx.Err() == nil && !normalExit.Load() && !userCancelled.Load() {
-			r.waitToRetry(ctx)
+		if ctx.Err() != nil || normalExit.Load() || userCancelled.Load() {
+			continue
 		}
+		// A session that showed output was a shell: whatever ends it later starts a new series of attempts
+		if end.output {
+			failures = 0
+			r.waitToRetry(ctx, retryDelay(r.reconnectDelay, 1))
+			continue
+		}
+		reason := end.reason
+		if writeErr != nil {
+			reason = writeErr.Error()
+		}
+		retryAfterFailure(reason)
 	}
+}
+
+// sessionEnd is how a connection ended: whether the remote shell sent anything, and the error that closed it. It is
+// written by readWebsocketConnection before it returns.
+type sessionEnd struct {
+	output bool
+	reason string
 }
 
 // dialUntilDone returns once ctx ends even if the dial goes on: the access token lookup can't be cancelled.
@@ -253,9 +299,13 @@ func (r *shellRelay) dialUntilDone(ctx context.Context) (*websocket.Conn, *http.
 	}
 }
 
-func (r *shellRelay) waitToRetry(ctx context.Context) {
-	log.Infof("Retrying in %g seconds, press Ctrl+C to stop.", r.reconnectDelay.Seconds())
-	timer := time.NewTimer(r.reconnectDelay)
+func (r *shellRelay) waitToRetry(ctx context.Context, delay time.Duration) {
+	log.Infof("Retrying in %g seconds, press Ctrl+C to stop.", delay.Seconds())
+	if r.sleep != nil {
+		r.sleep(ctx, delay)
+		return
+	}
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -263,18 +313,67 @@ func (r *shellRelay) waitToRetry(ctx context.Context) {
 	}
 }
 
-func createWebsocketConn(ctx context.Context, req interface{}, path string) (*websocket.Conn, *http.Response, error) {
-	command, err := query.Values(req)
-	if err != nil {
-		return nil, nil, err
+// retryDelay is the wait after the given number of failed attempts in a row (from 1): first, doubled at each
+// failure, at most MaxReconnectDelay/ReconnectDelay times first. It saturates instead of overflowing.
+func retryDelay(first time.Duration, failures int) time.Duration {
+	const factor = MaxReconnectDelay / ReconnectDelay
+	ceiling := time.Duration(math.MaxInt64)
+	if first <= ceiling/factor {
+		ceiling = first * factor
 	}
+	delay := first
+	for i := 1; i < failures && delay < ceiling; i++ {
+		if delay > ceiling/2 {
+			delay = ceiling
+		} else {
+			delay *= 2
+		}
+	}
+	return delay
+}
 
-	wsURL, err := url.Parse(fmt.Sprintf("%s%s", utils.WebsocketUrl(), path))
+// firstReconnectDelay is ReconnectDelay, or the Go duration set in ReconnectDelayEnv when it is positive and at most
+// MaxReconnectDelay.
+func firstReconnectDelay() time.Duration {
+	if delay, err := time.ParseDuration(os.Getenv(ReconnectDelayEnv)); err == nil && delay > 0 && delay <= MaxReconnectDelay {
+		return delay
+	}
+	return ReconnectDelay
+}
+
+// relayTarget is the gateway endpoint of one run of the relay. Every dial of the run carries its sessionID as
+// external_request_id, so that the gateway's logs tie the attempts of a run together.
+type relayTarget struct {
+	req       interface{}
+	path      string
+	sessionID string
+}
+
+func newRelayTarget(req interface{}, path string) relayTarget {
+	return relayTarget{req: req, path: path, sessionID: uuid.NewString()}
+}
+
+func (t relayTarget) url() (string, error) {
+	command, err := query.Values(t.req)
 	if err != nil {
-		return nil, nil, err
+		return "", err
+	}
+	command.Set("external_request_id", t.sessionID)
+
+	wsURL, err := url.Parse(fmt.Sprintf("%s%s", utils.WebsocketUrl(), t.path))
+	if err != nil {
+		return "", err
 	}
 	pattern := regexp.MustCompile("%5B([0-9]+)%5D=")
 	wsURL.RawQuery = pattern.ReplaceAllString(command.Encode(), "[${1}]=")
+	return wsURL.String(), nil
+}
+
+func (t relayTarget) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+	wsURL, err := t.url()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	tokenType, token, err := utils.GetAccessToken(false)
 	if err != nil {
@@ -282,11 +381,11 @@ func createWebsocketConn(ctx context.Context, req interface{}, path string) (*we
 	}
 
 	headers := http.Header{"Authorization": {utils.GetAuthorizationHeaderValue(tokenType, token)}}
-	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, wsURL.String(), headers)
+	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, wsURL, headers)
 	return conn, resp, err
 }
 
-func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsConn *websocket.Conn, requestId string, out io.Writer, done chan struct{}, normalExit *atomic.Bool) {
+func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsConn *websocket.Conn, requestId string, out io.Writer, done chan struct{}, normalExit *atomic.Bool, end *sessionEnd) {
 	var once sync.Once
 	safeClose := func() {
 		once.Do(func() {
@@ -317,6 +416,7 @@ func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsC
 		default:
 			msgType, msg, err := wsConn.ReadMessage()
 			if err != nil {
+				end.reason = err.Error()
 				var e *websocket.CloseError
 				if !errors.As(err, &e) {
 					log.Errorf("error while reading on websocket %s: %v  ", requestId, err)
@@ -347,6 +447,7 @@ func readWebsocketConnection(ctx context.Context, cancel context.CancelFunc, wsC
 			if msgType != websocket.BinaryMessage {
 				continue
 			}
+			end.output = true
 
 			if _, err = out.Write(msg); err != nil {
 				log.Errorf("error while writing in console: %v", err)

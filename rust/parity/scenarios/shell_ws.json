@@ -657,6 +657,161 @@
    }
   },
   {
+   "name": "shell ws gives up after closes",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "give-up"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "Connected to shell with requestId: req-": 8,
+     "failed 8 times in a row, last error:": 1
+    }
+   }
+  },
+  {
+   "name": "shell ws gives up after dial errors",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "basic"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms",
+    "QOVERY_WS_URL": "ws://127.0.0.1:1"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "WebSocket connection failed": 8,
+     "failed 8 times in a row, last error:": 1
+    }
+   }
+  },
+  {
+   "name": "shell ws gives up after rejected upgrades",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "reject-always"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "Connected to shell with requestId: req-": 8,
+     "failed 8 times in a row, last error:": 1
+    }
+   }
+  },
+  {
+   "name": "shell ws output resets the retries",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "reset"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0
+   }
+  },
+  {
+   "name": "shell ws one id per run",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "same-id"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   }
+  },
+  {
+   "name": "shell ws refusal stops at once",
+   "args": [
+    "shell",
+    "--organization",
+    "my-org",
+    "--project",
+    "my-project",
+    "--environment",
+    "my-env",
+    "--service",
+    "my-app",
+    "--pod",
+    "permission"
+   ],
+   "timeout": 30,
+   "env": {
+    "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 1,
+     "Retrying in": 0
+    }
+   }
+  },
+  {
    "name": "shell ws direct falls back",
    "args": [
     "shell",

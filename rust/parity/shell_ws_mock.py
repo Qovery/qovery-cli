@@ -43,6 +43,10 @@ SCRIPTS = {
     "reject-500": [[("reject", 500)], [("close", 1008, "")]],
     "ping": [[("ping",), ("binary", b"after ping\n"), ("read_until_eot",), ("close", 1000, "")]],
     "big": [[("binary", b"x" * 70000 + b"\n"), ("read_until_eot",), ("close", 1000, "")]],
+    "give-up": [[("close", 1011, "boom")]],
+    "reject-always": [[("reject", 503)]],
+    "same-id": [[("echo_request",), ("close", 1011, "boom")], [("echo_request",), ("close", 1000, "")]],
+    "reset": [[("close", 1011, "boom")], [("close", 1011, "boom")], [("binary", b"$ "), ("close", 1011, "boom")], [("close", 1011, "boom")]],
     # list-pods
     "pods": [[("echo_request_text",), ("close", 1000, "")]],
     "pods-list": [[("text", PODS), ("close", 1000, "")]],

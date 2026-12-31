@@ -23,4 +23,5 @@ regex.workspace = true
 crossterm.workspace = true
 libc.workspace = true
 is-terminal.workspace = true
+uuid.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

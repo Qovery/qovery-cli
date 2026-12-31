@@ -100,6 +100,22 @@ def ws_cases():
     c("shell ws context token", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_CLI_ACCESS_TOKEN": ""}, stdin="id\n")
     c("shell ws connection refused", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "ws://127.0.0.1:1"}, timeout=7)
     c("shell ws malformed url", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "http://127.0.0.1:1"}, timeout=7)
+    # QOVERY_SHELL_RECONNECT_DELAY turns the 5/10/20/40/60 s waits into 10/20/40/80/120 ms
+    fast = {"QOVERY_SHELL_RECONNECT_DELAY": "10ms"}
+    # A give-up exits like a refusal (0). The exit expectation also fails a CLI that retries until the case timeout.
+    attempts = lambda n, **counts: {"Attempting to (re)connect": n, **counts}
+    gave_up = {"failed 8 times in a row, last error:": 1}
+    answered = "Connected to shell with requestId: req-"  # one per upgrade response of the mock
+    c("shell ws gives up after closes", FLAGS + ["my-app", "--pod", "give-up"], env=fast,
+      expect={"exit": 0, "stderr_counts": attempts(8, **{answered: 8}, **gave_up)})
+    c("shell ws gives up after dial errors", FLAGS + ["my-app", "--pod", "basic"], env=dict(fast, QOVERY_WS_URL="ws://127.0.0.1:1"),
+      expect={"exit": 0, "stderr_counts": attempts(8, **{"WebSocket connection failed": 8}, **gave_up)})
+    c("shell ws gives up after rejected upgrades", FLAGS + ["my-app", "--pod", "reject-always"], env=fast,
+      expect={"exit": 0, "stderr_counts": attempts(8, **{answered: 8}, **gave_up)})
+    c("shell ws output resets the retries", FLAGS + ["my-app", "--pod", "reset"], env=fast, expect={"exit": 0})
+    c("shell ws one id per run", FLAGS + ["my-app", "--pod", "same-id"], env=fast)
+    c("shell ws refusal stops at once", FLAGS + ["my-app", "--pod", "permission"], env=fast,
+      expect={"exit": 0, "stderr_counts": attempts(1, **{"Retrying in": 0})})
     c("shell ws direct falls back", FLAGS + ["my-app", "--pod", "basic", "--direct"], stdin="ls -l\n",
       fixtures=[{"method": "POST", "path": "/service/app-1/podAccessCredential", "status": 409, "body": {"reason": "not_in_this_build", "message": ""}}],
       skip_requests=["POST /service/app-1/podAccessCredential"],

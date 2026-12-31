@@ -30,7 +30,8 @@ pub fn command() -> Command {
         .run(run)
 }
 
-/// `DebugPodRequest` encoded with go-querystring (`url.Values.Encode()`, keys sorted).
+/// `DebugPodRequest` encoded with go-querystring (`url.Values.Encode()`, keys sorted), and the
+/// `external_request_id` of the run.
 pub fn debug_pod_query(
     organization_id: &str,
     cluster_id: &str,
@@ -38,6 +39,7 @@ pub fn debug_pod_query(
     node_selector: &str,
     width: u16,
     height: u16,
+    external_request_id: &str,
 ) -> String {
     let mut pairs = vec![
         ("organization", organization_id.to_string()),
@@ -45,6 +47,7 @@ pub fn debug_pod_query(
         ("tty_width", width.to_string()),
         ("tty_height", height.to_string()),
         ("flavor", flavor.to_string()),
+        ("external_request_id", external_request_id.to_string()),
     ];
     if !node_selector.is_empty() {
         pairs.push(("node_selector", node_selector.to_string()));
@@ -70,7 +73,17 @@ fn run(ctx: &Ctx) {
     let cluster_id = ctx.string("cluster-id");
     let node_selector = ctx.string("node-selector");
     crate::shell::exec_shell(
-        &|w, h| debug_pod_query(&organization_id, &cluster_id, flavor, &node_selector, w, h),
+        &|w, h, id| {
+            debug_pod_query(
+                &organization_id,
+                &cluster_id,
+                flavor,
+                &node_selector,
+                w,
+                h,
+                id,
+            )
+        },
         "/shell/debug",
     );
 }
@@ -82,12 +95,12 @@ mod tests {
     #[test]
     fn query_like_go_querystring() {
         assert_eq!(
-            debug_pod_query("o", "c", "REGULAR_PRIVILEGE", "", 0, 0),
-            "cluster=c&flavor=REGULAR_PRIVILEGE&organization=o&tty_height=0&tty_width=0"
+            debug_pod_query("o", "c", "REGULAR_PRIVILEGE", "", 0, 0, "id-1"),
+            "cluster=c&external_request_id=id-1&flavor=REGULAR_PRIVILEGE&organization=o&tty_height=0&tty_width=0"
         );
         assert_eq!(
-            debug_pod_query("o", "c", "FULL_PRIVILEGE", "a=b", 80, 24),
-            "cluster=c&flavor=FULL_PRIVILEGE&node_selector=a%3Db&organization=o&tty_height=24&tty_width=80"
+            debug_pod_query("o", "c", "FULL_PRIVILEGE", "a=b", 80, 24, "id-1"),
+            "cluster=c&external_request_id=id-1&flavor=FULL_PRIVILEGE&node_selector=a%3Db&organization=o&tty_height=24&tty_width=80"
         );
     }
 }
