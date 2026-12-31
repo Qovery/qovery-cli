@@ -1880,7 +1880,7 @@ mod tests {
             let mut client =
                 qovery_api::Client::new("Bearer token", "test", false).with_base_url(base);
 
-            let started = upgrade_cluster(&mut client, "c-1", true).unwrap();
+            let started = upgrade_cluster(&mut client, "c-1").unwrap();
 
             let err = match (&started, unconfirmed) {
                 (Start::Unconfirmed(e), true) | (Start::Refused(e), false) => e,
@@ -2658,6 +2658,39 @@ mod tests {
         let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
         assert_eq!(statuses(&result.processed), vec!["c-1=DEPLOYED"]);
         assert!(result.without_result.is_empty());
+    }
+
+    #[test]
+    fn a_start_answered_with_a_5xx_follows_its_own_new_row_or_is_unconfirmed() {
+        let own = history(vec![
+            row("d-own", "SUCCESS", NEW),
+            row("d-old", "SUCCESS", OLD),
+        ]);
+        for (after_the_start, expected_processed, expected_without_result, expected_reads) in [
+            (own, vec!["c-1=DEPLOYED"], vec![], 2),
+            (baseline(), vec![], vec!["c-1=START_UNCONFIRMED"], 3),
+        ] {
+            let gateway_timeout = Start::not_accepted(
+                504,
+                "could not deploy cluster : 504 Gateway Timeout. body".to_string(),
+            );
+            let mut api = FakeApi::new(
+                vec![("c-1", vec![baseline(), after_the_start])],
+                vec![("c-1", gateway_timeout)],
+            );
+            let result = deploy(&service(1, "batch", 60, 0), &mut api, &["c-1"]);
+            assert_eq!(statuses(&result.processed), expected_processed);
+            assert_eq!(statuses(&result.without_result), expected_without_result);
+            assert_eq!(api.reads["c-1"], expected_reads);
+            assert_eq!(
+                api.requests_of("c-1")
+                    .iter()
+                    .filter(|r| r.starts_with("deploy "))
+                    .count(),
+                1,
+                "the start is never sent again"
+            );
+        }
     }
 
     #[test]

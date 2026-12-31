@@ -109,7 +109,7 @@ func TestDeployEndsARefusedStartAtOnceWithoutPolling(t *testing.T) {
 	}
 }
 
-func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
+func TestDeployFollowsTheOwnNewRowOfAStartAnsweredWithA5xx(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			api := &deployAPI{deployStatuses: []int{status}}
@@ -119,6 +119,25 @@ func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
 
 			assert.Len(t, api.deployTokens, 1, "the start is never sent again")
 			assert.Equal(t, 1, api.statusReads, "only the read before the start")
+			assert.Equal(t, 2, api.historyReads, "the read before the start, then the read that finds the run's row ended")
+			assert.Empty(t, result.ClustersWithoutResult)
+			require.Len(t, result.ProcessedClusters, 1)
+			assert.Equal(t, "DEPLOYED", result.ProcessedClusters[0].CurrentStatus)
+		})
+	}
+}
+
+func TestDeployEndsAStartAnsweredWithA5xxAndNoOwnNewRowAsUnconfirmed(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			api := &deployAPI{deployStatuses: []int{status}, historyAfterStart: historyJSON(rowJSON("d-old", "SUCCESS", oldRowTime))}
+			setupDeploy(t, api)
+
+			result := deployOneCluster(t)
+
+			assert.Len(t, api.deployTokens, 1, "the start is never sent again")
+			assert.Equal(t, 1, api.statusReads, "only the read before the start")
+			assert.Equal(t, 3, api.historyReads, "the read before the start, then two reads with no new row of the run")
 			assert.Empty(t, result.ProcessedClusters)
 			require.Len(t, result.ClustersWithoutResult, 1)
 			assert.Equal(t, "START_UNCONFIRMED", result.ClustersWithoutResult[0].CurrentStatus)
@@ -127,7 +146,7 @@ func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
 }
 
 func TestDeployEndsAStartAnsweredWithA5xxAfterTheSignInAsUnconfirmed(t *testing.T) {
-	api := &deployAPI{deployStatuses: []int{http.StatusUnauthorized, http.StatusBadGateway}}
+	api := &deployAPI{deployStatuses: []int{http.StatusUnauthorized, http.StatusBadGateway}, historyAfterStart: historyJSON(rowJSON("d-old", "SUCCESS", oldRowTime))}
 	fixture := setupDeploy(t, api)
 
 	result := deployOneCluster(t)

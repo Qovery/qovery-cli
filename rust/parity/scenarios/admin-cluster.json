@@ -1023,7 +1023,22 @@
       "message": "boom"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 500 Internal Server Error.",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
   },
   {
    "name": "cluster deploy status error",
@@ -1723,9 +1738,9 @@
     {
      "method": "POST",
      "path": "/cluster/deploy/c-2",
-     "status": 500,
+     "status": 404,
      "body": {
-      "message": "boom"
+      "message": "not found"
      }
     }
    ],
@@ -1745,6 +1760,745 @@
      "GET /organization/org-1/cluster/c-2/status",
      "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
      "POST /cluster/deploy/c-2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 5xx not confirmed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 502,
+     "body_raw": "bad gateway"
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 504,
+     "body_raw": "gateway timeout"
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 502 Bad Gateway. bad gateway; it may run server-side, not started again\n",
+     "[Organization 'my-org' - Cluster 'beta'] - Start not confirmed: could not deploy cluster : 504 Gateway Timeout. gateway timeout; it may run server-side, not started again\n",
+     "No more deployment to process\n2 clusters without a deployment result:\n",
+     "START_UNCONFIRMED",
+     "START_UNCONFIRMED",
+     "\n2 clusters deployed:\n"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 504 followed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-own",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 504,
+     "body_raw": "gateway timeout"
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-own, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 404 refused",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 404,
+     "body": {
+      "message": "not found"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 404 Not Found.",
+     "TRIGGER_REFUSED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 502",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 502,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: 502 Bad Gateway; it may run server-side",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 504",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 504,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: 504 Gateway Timeout; it may run server-side",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 400",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 400,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: 400 Bad Request ",
+     "TRIGGER_REFUSED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 504 followed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-up",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 504,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
