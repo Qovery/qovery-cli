@@ -34,6 +34,14 @@ func DeployClustersByBatch(listService AdminClusterListService, deployService Ad
 		return err
 	}
 
+	if len(deployResult.ClustersWithoutResult) > 0 {
+		utils.Println(fmt.Sprintf("%d clusters without a deployment result:", len(deployResult.ClustersWithoutResult)))
+		err := PrintClustersTable(deployResult.ClustersWithoutResult)
+		if err != nil {
+			return err
+		}
+	}
+
 	if len(deployResult.PendingClusters) > 0 {
 		utils.Println(fmt.Sprintf("%d clusters not triggered because in non-terminal state (queue not implemented yet):", len(deployResult.PendingClusters)))
 		err := PrintClustersTable(deployResult.PendingClusters)
@@ -42,7 +50,8 @@ func DeployClustersByBatch(listService AdminClusterListService, deployService Ad
 		}
 	}
 
-	if len(deployResult.ProcessedClusters) > 0 {
+	// Printed even with no row once a cluster was tried: engine's parsers need the title to read the refusals
+	if len(clusters) > len(deployResult.PendingClusters) {
 		utils.Println(fmt.Sprintf("%d clusters deployed:", len(clusters)))
 		err := PrintClustersTable(deployResult.ProcessedClusters)
 		if err != nil {

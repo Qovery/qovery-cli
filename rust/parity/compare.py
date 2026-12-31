@@ -29,7 +29,8 @@ query, JSON body) and the final content of ~/.qovery/context.json. `ignore` can 
 requests from both logs, for a request one CLI sends by design (a drift listed in README.md); the rest is compared.
 A case can also assert what both CLIs must do, on top of parity:
   "expect": {"exit": 1, "stdout_contains": "...", "requests": ["GET /environment/env-1/application"]}
-"requests" is the exact ordered list of "METHOD /path" the CLI must send; "stdout" is the exact stdout.
+"requests" is the exact ordered list of "METHOD /path" the CLI must send; "stdout" is the exact stdout;
+"stdout_contains" is one string or a list of strings that must all appear, in that order.
 Volatile values are normalized: logrus timestamps, durations like "1.234s", the sandbox paths.
 """
 
@@ -181,8 +182,15 @@ def unmet_expectations(expect, side, result):
     unmet = []
     if "exit" in expect and result["exit"] != str(expect["exit"]):
         unmet.append("%s/expect: exit %s, got %s" % (side, expect["exit"], result["exit"]))
-    if "stdout_contains" in expect and expect["stdout_contains"] not in result["stdout"]:
-        unmet.append("%s/expect: stdout without %r, got %r" % (side, expect["stdout_contains"], result["stdout"]))
+    if "stdout_contains" in expect:
+        wanted = expect["stdout_contains"]
+        position = 0
+        for part in [wanted] if isinstance(wanted, str) else wanted:
+            found = result["stdout"].find(part, position)
+            if found == -1:
+                unmet.append("%s/expect: stdout without %r (in order), got %r" % (side, part, result["stdout"]))
+                break
+            position = found + len(part)
     if "stdout" in expect and result["stdout"] != expect["stdout"]:
         unmet.append("%s/expect: stdout %r, got %r" % (side, expect["stdout"], result["stdout"]))
     if "requests" in expect:

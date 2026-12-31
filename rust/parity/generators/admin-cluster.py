@@ -116,7 +116,7 @@ case("cluster deploy upgrade 401 env token", C + ["deploy", "-c", "-r", "0", "-y
      fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 401, {})],
      expect={"stdout_contains": "is rejected (401 Unauthorized)",
              "requests": ["GET /listClustersEligibleToUpdate", "GET /organization/org-1/cluster/c-1/status",
-                          "POST /cluster/c-1/upgrade", "GET /organization/org-1/cluster/c-1/status"]})
+                          "POST /cluster/c-1/upgrade"]})
 case("cluster deploy upgrade dry run", C + ["deploy", "-c", "-r", "0", "-k", "1.31", "-f", "ClusterId=c-1"], fixtures=ST1)
 case("cluster deploy pending cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", body=cstatus("c-1", "DEPLOYING"))])
@@ -132,6 +132,94 @@ case("cluster deploy two batches", C + ["deploy", "-r", "0", "-n", "1", "-f", "O
      fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "DEPLOYED")), fx("POST", "/cluster/deploy/c-1", 200, {})])
 case("cluster deploy on the fly", C + ["deploy", "-c", "-r", "0", "-n", "0", "-e", "on-the-fly", "-f", "OrganizationId=org-1"],
      fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "STOPPED")), fx("POST", "/cluster/deploy/c-1", 200, {}), fx("POST", "/cluster/deploy/c-2", 200, {})])
+# a cluster that can't be started or read ends on its own: the run goes on, and the cluster is listed without a result
+ST2 = [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "DEPLOYED"))]
+LIST = "GET /listClustersEligibleToUpdate"
+def status_req(cid):
+    return "GET /organization/org-1/cluster/%s/status" % cid
+def deploy_req(cid):
+    return "POST /cluster/deploy/%s" % cid
+case("cluster deploy trigger refused", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"})],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 400 Bad Request.",
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
+case("cluster deploy every cluster refused", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 404, {"message": "not found"})],
+     expect={"exit": 0, "stdout_contains": ["No more deployment to process\n2 clusters without a deployment result:\n",
+                                            "TRIGGER_REFUSED", "TRIGGER_REFUSED", "\n2 clusters deployed:\n"],
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
+# a 5xx on the start may come from a gateway in front of a deployment q-core started: not confirmed, never sent again
+case("cluster deploy start 5xx not confirmed", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 502, body_raw="bad gateway"), fx("POST", "/cluster/deploy/c-2", 504, body_raw="gateway timeout")],
+     expect={"exit": 0, "stdout_contains": [
+         "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 502 Bad Gateway. bad gateway; it may run server-side, not started again\n",
+         "[Organization 'my-org' - Cluster 'beta'] - Start not confirmed: could not deploy cluster : 504 Gateway Timeout. gateway timeout; it may run server-side, not started again\n",
+         "No more deployment to process\n2 clusters without a deployment result:\n", "START_UNCONFIRMED", "START_UNCONFIRMED", "\n2 clusters deployed:\n"],
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
+case("cluster deploy start 404 refused", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 404, {"message": "not found"})],
+     expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 404 Not Found.", "TRIGGER_REFUSED"],
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
+for status, reason, end in [(502, "Bad Gateway", "START_UNCONFIRMED"), (504, "Gateway Timeout", "START_UNCONFIRMED"), (400, "Bad Request", "TRIGGER_REFUSED")]:
+    line = ("Start not confirmed: %d %s; it may run server-side" if end == "START_UNCONFIRMED" else "Error on deploy: %d %s ") % (status, reason)
+    case("cluster deploy upgrade %d" % status, C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+         fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", status, {"message": "boom"})],
+         expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - " + line, end],
+                 "requests": [LIST, status_req("c-1"), "POST /cluster/c-1/upgrade"]})
+case("cluster deploy status 500 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
+         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 500, "body": {"message": "boom"}},
+         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}]), fx("POST", "/cluster/deploy/c-1", 200, {})],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the cluster status, trying again at the next check: 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-1"), status_req("c-1")]})
+case("cluster deploy status 204 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
+         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 204}, {"status": 200, "body": cstatus("c-1", "DEPLOYED")}]),
+               fx("POST", "/cluster/deploy/c-1", 200, {})],
+     expect={"exit": 0, "stdout_contains": "Cannot read the cluster status, trying again at the next check: unexpected status 204 No Content\n",
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-1"), status_req("c-1")]})
+case("cluster deploy status 500 before the start", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+     fixtures=ST2 + [fx("GET", "/organization/org-1/cluster/c-1/status", 500, {"message": "boom"}), fx("POST", "/cluster/deploy/c-2", 200, {})],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Not started: cannot read the cluster status: 500 Internal Server Error\n",
+             "requests": [LIST, status_req("c-1"), status_req("c-2"), deploy_req("c-2"), status_req("c-2")]})
+case("cluster deploy status 204 before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 204)],
+     expect={"exit": 0, "stdout_contains": "Not started: cannot read the cluster status: unexpected status 204 No Content\n",
+             "requests": [LIST, status_req("c-1")]})
+case("cluster deploy status empty before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 200)],
+     expect={"exit": 0, "stdout_contains": "Not started: cannot read the cluster status: empty response body\n",
+             "requests": [LIST, status_req("c-1")]})
+case("cluster deploy two clusters end in the same check", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", responses=[
+         {"status": 200, "body": cstatus("c-2", "DEPLOYED")}, {"status": 200, "body": cstatus("c-2", "DEPLOYMENT_ERROR")}]),
+               fx("POST", "/cluster/deploy/c-1", 200, {}), fx("POST", "/cluster/deploy/c-2", 200, {})],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n[Organization 'my-org' - Cluster 'beta'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n",
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2"), status_req("c-1"), status_req("c-2")]})
+# an upgrade accepted with a body that doesn't decode has started: it is polled, not refused
+case("cluster deploy upgrade body not decoded", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, body_raw="x")],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), "POST /cluster/c-1/upgrade", status_req("c-1")]})
+# the stored token stops validating (GET /organization) between the start of the run and the deploy request
+ORGS = {"results": [{"id": "org-1", "created_at": "2024-05-01T10:00:00.123456Z", "name": "my-org", "plan": "TEAM"}]}
+def orgs_failing_at(n):
+    return fx("GET", "/organization", responses=[{"status": 200, "body": ORGS}] * (n - 1) + [{"status": 500, "body": {"message": "boom"}}])
+# a status read gets a 401 and the client can't be fetched again after it: the command stops, before the start or while polling
+case("cluster deploy token error on the read before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 401, {}), orgs_failing_at(5)],
+     expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization", "GET /organization"]})
+case("cluster deploy token error on a read while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[{"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 401, "body": {}}]),
+               fx("POST", "/cluster/deploy/c-1", 200, {}), orgs_failing_at(6)],
+     expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization", deploy_req("c-1"),
+                          status_req("c-1"), "GET /organization", "GET /organization"]})
+case("cluster deploy token error in the loop", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
+     fixtures=ST1 + [orgs_failing_at(4), fx("POST", "/cluster/deploy/c-1", 200, {})],
+     expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization"]})
 case("cluster deploy too many parallel runs", C + ["deploy", "-n", "25", "-f", "ClusterId=c-1"])
 case("cluster deploy no cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=none"])
 case("cluster deploy unknown filter", C + ["deploy", "-f", "Nope=x"], ignore=["stdout"])

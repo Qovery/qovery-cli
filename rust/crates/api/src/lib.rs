@@ -371,6 +371,12 @@ impl Client {
         &self.base_url
     }
 
+    /// The same client on another API root, without reading `QOVERY_API_URL` (tests point it at a local server).
+    pub fn with_base_url(mut self, base_url: &str) -> Self {
+        self.base_url = base_url.trim_end_matches('/').to_string();
+        self
+    }
+
     pub fn authorization(&self) -> &str {
         &self.authorization
     }
