@@ -129,8 +129,7 @@ func ExecShellFrom(req TerminalSize, path string, input io.Reader) {
 type shellDialer func(ctx context.Context) (*websocket.Conn, *http.Response, error)
 
 type shellRelay struct {
-	dial shellDialer
-	// reconnectDelay is the first wait between two attempts.
+	dial           shellDialer
 	reconnectDelay time.Duration
 	// sleep waits between two attempts until ctx ends; nil is a timer.
 	sleep       func(ctx context.Context, d time.Duration)
@@ -176,7 +175,7 @@ func (r *shellRelay) run() {
 	retryAfterFailure := func(reason string) {
 		failures++
 		if failures >= MaxFailedAttempts {
-			log.Errorf("Shell connection failed %d times in a row, last error: %s. Run 'qovery shell' again.", failures, reason)
+			log.Errorf("Shell connection failed %d times in a row, last error: %s. Run the command again.", failures, reason)
 			cancel()
 			return
 		}
@@ -271,9 +270,9 @@ func (r *shellRelay) run() {
 	}
 }
 
-// sessionEnd is how a connection ended, written by readWebsocketConnection before it returns.
+// sessionEnd is how a connection ended: whether the remote shell sent anything, and the error that closed it. It is
+// written by readWebsocketConnection before it returns.
 type sessionEnd struct {
-	// output tells whether the remote shell sent anything.
 	output bool
 	reason string
 }

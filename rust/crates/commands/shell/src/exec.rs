@@ -414,7 +414,7 @@ async fn retry_after_failure(state: &State, attempts: &mut Attempts, reason: &st
 
 fn give_up_message(reason: &str) -> String {
     format!(
-        "Shell connection failed {MAX_FAILED_ATTEMPTS} times in a row, last error: {reason}. Run 'qovery shell' again."
+        "Shell connection failed {MAX_FAILED_ATTEMPTS} times in a row, last error: {reason}. Run the command again."
     )
 }
 
@@ -839,7 +839,7 @@ mod tests {
     fn give_up_message_text() {
         assert_eq!(
             give_up_message("websocket: bad handshake"),
-            "Shell connection failed 8 times in a row, last error: websocket: bad handshake. Run 'qovery shell' again."
+            "Shell connection failed 8 times in a row, last error: websocket: bad handshake. Run the command again."
         );
     }
 

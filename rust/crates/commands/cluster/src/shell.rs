@@ -119,6 +119,26 @@ pub async fn dial(url: &str, authorization: &str) -> Result<(WsStream, Option<St
     }
 }
 
+/// `local->peer` addresses of the TCP connection, as printed in Go `*net.OpError`s.
+fn addrs(ws: &WsStream) -> (String, String) {
+    let tcp = match ws.get_ref() {
+        tokio_tungstenite::MaybeTlsStream::Plain(s) => Some(s),
+        tokio_tungstenite::MaybeTlsStream::Rustls(s) => Some(s.get_ref().0),
+        _ => None,
+    };
+    let fmt =
+        |a: std::io::Result<std::net::SocketAddr>| a.map(|a| a.to_string()).unwrap_or_default();
+    match tcp {
+        Some(s) => (fmt(s.local_addr()), fmt(s.peer_addr())),
+        None => (String::new(), String::new()),
+    }
+}
+
+/// The error of a read that hit its deadline.
+fn read_timeout_error(local: &str, peer: &str) -> String {
+    format!("read tcp {local}->{peer}: i/o timeout")
+}
+
 /// gorilla `CloseError`.
 #[derive(Debug, Clone)]
 pub struct CloseError {
@@ -449,6 +469,7 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16, &str) -> String, path: &str) 
             state.set_open_session(Some(tx));
         }
 
+        let (local, peer) = addrs(&ws);
         let (mut sink, mut stream) = ws.split();
         let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
         let end = Arc::new(Mutex::new(SessionEnd::default()));
@@ -464,10 +485,11 @@ async fn exec_shell_async(query: &dyn Fn(u16, u16, &str) -> String, path: &str) 
                     let next = match tokio::time::timeout(READ_TIMEOUT, stream.next()).await {
                         Ok(n) => n,
                         Err(_) => {
+                            let reason = read_timeout_error(&local, &peer);
                             qovery_log::logrus::error(format!(
-                                "error while reading on websocket {request_id}: i/o timeout  "
+                                "error while reading on websocket {request_id}: {reason}  "
                             ));
-                            ended("i/o timeout".to_string());
+                            ended(reason);
                             return;
                         }
                     };
@@ -663,7 +685,7 @@ async fn retry_after_failure(state: &State, attempts: &mut Attempts, reason: &st
 
 fn give_up_message(reason: &str) -> String {
     format!(
-        "Shell connection failed {MAX_FAILED_ATTEMPTS} times in a row, last error: {reason}. Run 'qovery shell' again."
+        "Shell connection failed {MAX_FAILED_ATTEMPTS} times in a row, last error: {reason}. Run the command again."
     )
 }
 
@@ -984,7 +1006,15 @@ mod tests {
     fn give_up_message_text() {
         assert_eq!(
             give_up_message("websocket: bad handshake"),
-            "Shell connection failed 8 times in a row, last error: websocket: bad handshake. Run 'qovery shell' again."
+            "Shell connection failed 8 times in a row, last error: websocket: bad handshake. Run the command again."
+        );
+    }
+
+    #[test]
+    fn read_timeout_error_text() {
+        assert_eq!(
+            read_timeout_error("127.0.0.1:50000", "127.0.0.1:443"),
+            "read tcp 127.0.0.1:50000->127.0.0.1:443: i/o timeout"
         );
     }
 

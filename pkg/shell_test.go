@@ -449,7 +449,7 @@ func TestShellRelayBacksOffThenGivesUp(t *testing.T) {
 			assert.Equal(t, backoff, waits.all())
 			assert.EqualValues(t, MaxFailedAttempts, dials.Load())
 			assert.Equal(t, 1, strings.Count(s.logs.String(), "level=error msg=\"Shell connection failed 8 times in a row"))
-			assert.Contains(t, s.logs.String(), "Shell connection failed 8 times in a row, last error: "+attempt.reason+". Run 'qovery shell' again.")
+			assert.Contains(t, s.logs.String(), "Shell connection failed 8 times in a row, last error: "+attempt.reason+". Run the command again.")
 			for _, wait := range []string{"5", "10", "20", "40", "60"} {
 				assert.Contains(t, s.logs.String(), "Retrying in "+wait+" seconds, press Ctrl+C to stop.")
 			}
