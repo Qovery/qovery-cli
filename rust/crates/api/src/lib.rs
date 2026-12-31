@@ -282,6 +282,8 @@ pub struct Client {
     authorization: String,
     user_agent: String,
     verbose: bool,
+    /// Set by [`Client::with_timeout`]: each request runs as a Go request under `context.WithTimeout`.
+    context_deadline: Option<Duration>,
 }
 
 /// `utils.GetAPIBaseURL()`: `QOVERY_API_URL` (trailing `/` trimmed) or `https://api.qovery.com`.
@@ -364,6 +366,7 @@ impl Client {
             authorization: authorization.to_string(),
             user_agent: format!("CLI {cli_version}"),
             verbose,
+            context_deadline: None,
         }
     }
 
@@ -375,6 +378,20 @@ impl Client {
     pub fn with_base_url(mut self, base_url: &str) -> Self {
         self.base_url = base_url.trim_end_matches('/').to_string();
         self
+    }
+
+    /// The same client with each request bounded by `timeout` instead of 60s, as a Go request under
+    /// `context.WithTimeout`: one deadline for the headers and the body (the request carries it, as the blocking
+    /// client alone restarts its timeout for the body read). Running out before the headers reads
+    /// `<Method> "<url>": context deadline exceeded`, and a failed body read is the request's error (the context's
+    /// alone, `context deadline exceeded`, when it runs out), where the 60s client keeps the body read so far.
+    pub fn with_timeout(mut self, timeout: Duration) -> Result<Self, ApiError> {
+        self.http = http_client_builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|e| ApiError::new(e.to_string()))?;
+        self.context_deadline = Some(timeout);
+        Ok(self)
     }
 
     pub fn authorization(&self) -> &str {
@@ -491,6 +508,9 @@ impl Client {
                 .header("Content-Type", "application/json")
                 .body(serde_json::to_vec(b).unwrap_or_default());
         }
+        if let Some(timeout) = self.context_deadline {
+            req = req.timeout(timeout);
+        }
         if self.verbose {
             self.dump_request(&method, &url, query, body, accept);
         }
@@ -503,11 +523,16 @@ impl Client {
                     .extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
                 full_url = u.to_string();
             }
+            let reason = if self.context_deadline.is_some() && e.is_timeout() {
+                CONTEXT_DEADLINE_EXCEEDED.to_string()
+            } else {
+                go_transport_error(&e, &url)
+            };
             ApiError::new(format!(
                 "{} \"{}\": {}",
                 go_method(&method),
                 full_url,
-                go_transport_error(&e, &url)
+                reason
             ))
         })?;
         let status = res.status().as_u16();
@@ -516,7 +541,18 @@ impl Client {
             .get::<hyper::ext::ReasonPhrase>()
             .map(|r| String::from_utf8_lossy(r.as_bytes()).to_string());
         let headers = res.headers().clone();
-        let body = res.bytes().map(|b| b.to_vec()).unwrap_or_default();
+        let body = match res.bytes() {
+            Ok(body) => body.to_vec(),
+            // Go's generated client returns the error of the body read, with no method and URL
+            Err(e) if self.context_deadline.is_some() => {
+                return Err(ApiError::new(if e.is_timeout() {
+                    CONTEXT_DEADLINE_EXCEEDED.to_string()
+                } else {
+                    e.to_string()
+                }));
+            }
+            Err(_) => Vec::new(),
+        };
         let response = Response {
             status,
             reason,
@@ -737,6 +773,9 @@ fn dump_response(res: &Response) {
     d.push_str(&String::from_utf8_lossy(body));
     go_log_printf(&format!("\n{d}\n"));
 }
+
+/// Go's `context.DeadlineExceeded` error.
+const CONTEXT_DEADLINE_EXCEEDED: &str = "context deadline exceeded";
 
 /// Best effort translation of a transport error into Go's `net/http` wording.
 fn go_transport_error(e: &reqwest::Error, url: &str) -> String {

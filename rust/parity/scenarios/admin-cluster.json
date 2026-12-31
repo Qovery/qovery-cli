@@ -365,12 +365,98 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "- Timeout: 45m0s\n- MaxDuration: 1h10m0s\n"
+   }
   },
   {
    "name": "cluster deploy confirmed",
@@ -412,12 +498,98 @@
      ]
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ERROR",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "- Timeout: 1h30m0s\n- MaxDuration: off\n"
+   }
   },
   {
    "name": "cluster deploy upgrade",
@@ -456,8 +628,179 @@
       "is_deployed": true,
       "reason": "UNSPECIFIED"
      }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-up",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n"
+   }
+  },
+  {
+   "name": "cluster deploy upgrade not found",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYING",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
   },
   {
    "name": "cluster deploy upgrade 401 env token",
@@ -491,6 +834,42 @@
      "path": "/cluster/c-1/upgrade",
      "status": 401,
      "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
     }
    ],
    "expect": {
@@ -498,6 +877,7 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/c-1/upgrade"
     ]
    }
@@ -514,7 +894,7 @@
     "-k",
     "1.31",
     "-f",
-    "ClusterId=c-1"
+    "OrganizationId=org-1"
    ],
    "fixtures": [
     {
@@ -527,8 +907,26 @@
       "is_deployed": true,
       "reason": "UNSPECIFIED"
      }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "dry-run-disabled is false: skip cluster upgrade\nNo more deployment to process\n2 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate"
+    ]
+   }
   },
   {
    "name": "cluster deploy pending cluster",
@@ -582,6 +980,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 500,
@@ -589,7 +1023,22 @@
       "message": "boom"
      }
     }
-   ]
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 500 Internal Server Error.",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
   },
   {
    "name": "cluster deploy status error",
@@ -697,10 +1146,180 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
     }
    ]
   },
@@ -744,16 +1363,180 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "CANCELED",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
     },
     {
      "method": "POST",
      "path": "/cluster/deploy/c-2",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
     }
    ]
   },
@@ -782,6 +1565,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 400,
@@ -796,6 +1615,7 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1"
     ]
    }
@@ -836,6 +1656,78 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 400,
@@ -863,8 +1755,10 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1",
      "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
      "POST /cluster/deploy/c-2"
     ]
    }
@@ -905,6 +1799,78 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 502,
@@ -930,9 +1896,137 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1",
      "GET /organization/org-1/cluster/c-2/status",
-     "POST /cluster/deploy/c-2"
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 504 followed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-own",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 504,
+     "body_raw": "gateway timeout"
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-own, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
@@ -961,6 +2055,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 404,
@@ -978,6 +2108,7 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1"
     ]
    }
@@ -1010,6 +2141,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/c-1/upgrade",
      "status": 502,
@@ -1027,7 +2194,10 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
-     "POST /cluster/c-1/upgrade"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
@@ -1059,6 +2229,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/c-1/upgrade",
      "status": 504,
@@ -1076,7 +2282,10 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
-     "POST /cluster/c-1/upgrade"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
@@ -1108,6 +2317,42 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/c-1/upgrade",
      "status": 400,
@@ -1125,12 +2370,140 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/c-1/upgrade"
     ]
    }
   },
   {
-   "name": "cluster deploy status 500 while polling",
+   "name": "cluster deploy upgrade 504 followed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-up",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 504,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy history 500 while polling",
    "args": [
     "admin",
     "cluster",
@@ -1146,29 +2519,75 @@
      "method": "GET",
      "path": "/organization/org-1/cluster/c-1/status",
      "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
      "responses": [
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-1",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       },
       {
        "status": 500,
-       "body": {
-        "message": "boom"
-       }
+       "body": {}
       },
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-1",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       }
      ]
@@ -1177,23 +2596,27 @@
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
     }
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the cluster status, trying again at the next check: 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the deployment history, trying again at the next check: unexpected status 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1",
-     "GET /organization/org-1/cluster/c-1/status",
-     "GET /organization/org-1/cluster/c-1/status"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
   {
-   "name": "cluster deploy status 204 while polling",
+   "name": "cluster deploy history 204 while polling",
    "args": [
     "admin",
     "cluster",
@@ -1209,14 +2632,42 @@
      "method": "GET",
      "path": "/organization/org-1/cluster/c-1/status",
      "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
      "responses": [
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-1",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       },
       {
@@ -1225,10 +2676,27 @@
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-1",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       }
      ]
@@ -1237,19 +2705,125 @@
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
     }
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "Cannot read the cluster status, trying again at the next check: unexpected status 204 No Content\n",
+    "stdout_contains": "Cannot read the deployment history, trying again at the next check: unexpected status 204 No Content\n",
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1",
-     "GET /organization/org-1/cluster/c-1/status",
-     "GET /organization/org-1/cluster/c-1/status"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
+   }
+  },
+  {
+   "name": "cluster deploy history not json while polling",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body_raw": "[1]"
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Cannot read the deployment history, trying again at the next check: the deployment history is not a JSON object\n"
    }
   },
   {
@@ -1285,10 +2859,92 @@
      }
     },
     {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
      "method": "POST",
      "path": "/cluster/deploy/c-2",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
     }
    ],
    "expect": {
@@ -1298,8 +2954,58 @@
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
      "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
      "POST /cluster/deploy/c-2",
-     "GET /organization/org-1/cluster/c-2/status"
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy history 500 before the start",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 500,
+       "body": {}
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Not started: cannot read the deployment history: unexpected status 500 Internal Server Error\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
   },
@@ -1387,23 +3093,88 @@
      "method": "GET",
      "path": "/organization/org-1/cluster/c-2/status",
      "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
      "responses": [
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-2",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       },
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-2",
-        "status": "DEPLOYMENT_ERROR",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       }
      ]
@@ -1412,13 +3183,98 @@
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ERROR",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
     },
     {
      "method": "POST",
      "path": "/cluster/deploy/c-2",
      "status": 200,
-     "body": {}
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
     }
    ],
    "expect": {
@@ -1427,11 +3283,13 @@
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/deploy/c-1",
      "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
      "POST /cluster/deploy/c-2",
-     "GET /organization/org-1/cluster/c-1/status",
-     "GET /organization/org-1/cluster/c-2/status"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
     ]
    }
   },
@@ -1467,18 +3325,3187 @@
      "path": "/cluster/c-1/upgrade",
      "status": 200,
      "body_raw": "x"
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-up",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
     }
    ],
    "expect": {
     "exit": 0,
-    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
     "requests": [
      "GET /listClustersEligibleToUpdate",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "POST /cluster/c-1/upgrade",
-     "GET /organization/org-1/cluster/c-1/status"
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
     ]
    }
+  },
+  {
+   "name": "cluster deploy follows its row with the cluster status moving",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYING",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "cluster_id": "c-1",
+        "status": "DEPLOYED",
+        "is_deployed": true,
+        "reason": "UNSPECIFIED"
+       }
+      }
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYING",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-1\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Deployment d-1 is still running (action status 'ONGOING')\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy follows its row with the cluster status never moving",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYING",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-1\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Deployment d-1 is still running (action status 'ONGOING')\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy row ends in error",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ERROR",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n"
+   }
+  },
+  {
+   "name": "cluster deploy row never run",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "NEVER",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: its action status is NEVER\n"
+   }
+  },
+  {
+   "name": "cluster deploy row with an unknown action status",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SOMETHING_NEW",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Deployment d-1 is still running (action status 'SOMETHING_NEW')\n"
+   }
+  },
+  {
+   "name": "cluster deploy row lost",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: it is no longer in the cluster's deployment history\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy history 404 while polling",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 404,
+       "body": {}
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: cannot read the deployment history: unexpected status 404 Not Found\n"
+   }
+  },
+  {
+   "name": "cluster deploy busy by history",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-running",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-2"
+          },
+          "status": "DEPLOYING",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster's state is 'DEPLOYING' (not a terminal state), sending it to waiting queue to be processed later\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start with no id follows its own new row",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-stop",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "STOP",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-delete",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DELETE",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-real",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-before",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-own",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-stop",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "STOP",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-delete",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DELETE",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-real",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-before",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-own",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-own, found in the deployment history\n"
+   }
+  },
+  {
+   "name": "cluster deploy start with no id and someone else's rows",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-stop",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "STOP",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-delete",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DELETE",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-real",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-before",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start with no id after a start with an id, another user's row",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-2"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'beta'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\nNo more deployment to process\n1 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start with no id after a start with an id, its user's row",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n[Organization 'my-org' - Cluster 'beta'] - Following deployment d-2, found in the deployment history\n[Organization 'my-org' - Cluster 'beta'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n2 clusters deployed:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start with no id and a row with an empty id",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {}
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade and a row with no id",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYING",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": null
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": false,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/c-1/upgrade",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy history 401 then signed in again",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "env": {
+    "QOVERY_CLI_ACCESS_TOKEN": ""
+   },
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 401,
+       "body": {}
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "requests": [
+     "GET /organization",
+     "GET /organization",
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization",
+     "GET /organization",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy timed out and never ended",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "2",
+    "--timeout",
+    "1s",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster timed out after <DUR>: deployment d-1 still runs server-side, not started again\nNo more deployment to process\n1 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy timed out keeps its slot until it ends",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "2",
+    "--timeout",
+    "1s",
+    "-n",
+    "1",
+    "-e",
+    "on-the-fly",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "not started again\nEvery slot is held by a timed-out cluster: waiting for one to end\nChecking clusters' status in 2 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization/org-1/cluster/c-2/status",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "POST /cluster/deploy/c-2",
+     "GET /organization/org-1/cluster/c-2/deploymentHistoryV2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy batch after a timed out cluster",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "2",
+    "--timeout",
+    "1s",
+    "-n",
+    "2",
+    "-f",
+    "ClusterId=c-1,c-2,c-3",
+    "-f",
+    "CurrentStatus=DEPLOYED,STOPPED"
+   ],
+   "stdin": "yes\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-2/cluster/c-3/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-3",
+      "status": "STOPPED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-2",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         },
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 200,
+     "body": {
+      "id": "d-2",
+      "cluster_id": "c-2"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-2/cluster/c-3/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-3",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-3",
+     "status": 200,
+     "body": {
+      "id": "d-3",
+      "cluster_id": "c-3"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "Timed out and still running server-side: 1, each keeping its slot\nDo you want to continue next batch of 2 deployments ?\n"
+   }
+  },
+  {
+   "name": "cluster deploy whole-run budget reached",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "2",
+    "--max-duration",
+    "1s",
+    "-n",
+    "1",
+    "-e",
+    "on-the-fly",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-1",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2099-01-01T00:00:00Z",
+           "updated_at": "2099-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "ONGOING",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster timed out: whole-run budget of <DUR> reached, deployment d-1 still runs server-side, not started again\n[Organization 'my-org' - Cluster 'beta'] - Not started: whole-run budget of <DUR> reached\nNo more deployment to process\n2 clusters without a deployment result:\n",
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "POST /cluster/deploy/c-1"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy timeout zero",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "--timeout",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "cluster deploy timeout negative",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "--timeout=-5m",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "cluster deploy max duration negative",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "--max-duration=-1h",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "expect": {
+    "exit": 1,
+    "requests": []
+   }
+  },
+  {
+   "name": "cluster deploy timeout set",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-y",
+    "--timeout",
+    "2h",
+    "--max-duration",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "stdin": "no\n",
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": "- Timeout: 2h0m0s\n- MaxDuration: off\n"
+   }
+  },
+  {
+   "name": "cluster deploy timeout not a duration",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "--timeout",
+    "soon",
+    "-f",
+    "ClusterId=c-1"
+   ]
   },
   {
    "name": "cluster deploy token error on the read before the start",
@@ -1602,14 +6629,45 @@
      "method": "GET",
      "path": "/organization/org-1/cluster/c-1/status",
      "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
      "responses": [
       {
        "status": 200,
        "body": {
-        "cluster_id": "c-1",
-        "status": "DEPLOYED",
-        "is_deployed": true,
-        "reason": "UNSPECIFIED"
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
        }
       },
       {
@@ -1622,129 +6680,9 @@
      "method": "POST",
      "path": "/cluster/deploy/c-1",
      "status": 200,
-     "body": {}
-    },
-    {
-     "method": "GET",
-     "path": "/organization",
-     "status": 200,
-     "responses": [
-      {
-       "status": 200,
-       "body": {
-        "results": [
-         {
-          "id": "org-1",
-          "created_at": "2024-05-01T10:00:00.123456Z",
-          "name": "my-org",
-          "plan": "TEAM"
-         }
-        ]
-       }
-      },
-      {
-       "status": 200,
-       "body": {
-        "results": [
-         {
-          "id": "org-1",
-          "created_at": "2024-05-01T10:00:00.123456Z",
-          "name": "my-org",
-          "plan": "TEAM"
-         }
-        ]
-       }
-      },
-      {
-       "status": 200,
-       "body": {
-        "results": [
-         {
-          "id": "org-1",
-          "created_at": "2024-05-01T10:00:00.123456Z",
-          "name": "my-org",
-          "plan": "TEAM"
-         }
-        ]
-       }
-      },
-      {
-       "status": 200,
-       "body": {
-        "results": [
-         {
-          "id": "org-1",
-          "created_at": "2024-05-01T10:00:00.123456Z",
-          "name": "my-org",
-          "plan": "TEAM"
-         }
-        ]
-       }
-      },
-      {
-       "status": 200,
-       "body": {
-        "results": [
-         {
-          "id": "org-1",
-          "created_at": "2024-05-01T10:00:00.123456Z",
-          "name": "my-org",
-          "plan": "TEAM"
-         }
-        ]
-       }
-      },
-      {
-       "status": 500,
-       "body": {
-        "message": "boom"
-       }
-      }
-     ]
-    }
-   ],
-   "expect": {
-    "exit": 1,
-    "stdout_contains": "could not validate the access token: 500 Internal Server Error",
-    "requests": [
-     "GET /organization",
-     "GET /organization",
-     "GET /listClustersEligibleToUpdate",
-     "GET /organization",
-     "GET /organization/org-1/cluster/c-1/status",
-     "GET /organization",
-     "POST /cluster/deploy/c-1",
-     "GET /organization/org-1/cluster/c-1/status",
-     "GET /organization",
-     "GET /organization"
-    ]
-   }
-  },
-  {
-   "name": "cluster deploy token error in the loop",
-   "args": [
-    "admin",
-    "cluster",
-    "deploy",
-    "-c",
-    "-r",
-    "0",
-    "-f",
-    "ClusterId=c-1"
-   ],
-   "env": {
-    "QOVERY_CLI_ACCESS_TOKEN": ""
-   },
-   "fixtures": [
-    {
-     "method": "GET",
-     "path": "/organization/org-1/cluster/c-1/status",
-     "status": 200,
      "body": {
-      "cluster_id": "c-1",
-      "status": "DEPLOYED",
-      "is_deployed": true,
-      "reason": "UNSPECIFIED"
+      "id": "d-1",
+      "cluster_id": "c-1"
      }
     },
     {
@@ -1792,18 +6730,38 @@
        }
       },
       {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
        "status": 500,
        "body": {
         "message": "boom"
        }
       }
      ]
-    },
-    {
-     "method": "POST",
-     "path": "/cluster/deploy/c-1",
-     "status": 200,
-     "body": {}
     }
    ],
    "expect": {
@@ -1815,6 +6773,150 @@
      "GET /listClustersEligibleToUpdate",
      "GET /organization",
      "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "GET /organization",
+     "GET /organization"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy token error in the loop",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "env": {
+    "QOVERY_CLI_ACCESS_TOKEN": ""
+   },
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/deploymentHistoryV2",
+     "status": 200,
+     "query": {
+      "pageSize": "10"
+     },
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "page": 1,
+        "page_size": 10,
+        "results": [
+         {
+          "identifier": {
+           "deployment_id": "d-old",
+           "cluster_id": "c"
+          },
+          "auditing_data": {
+           "created_at": "2026-01-01T00:00:00Z",
+           "updated_at": "2026-01-01T00:00:00Z",
+           "triggered_by": "user-1"
+          },
+          "status": "DEPLOYED",
+          "action_status": "SUCCESS",
+          "trigger_action": "DEPLOY",
+          "operation": "",
+          "is_dry_run": true,
+          "reason": ""
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "method": "GET",
+     "path": "/organization",
+     "status": 200,
+     "responses": [
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "results": [
+         {
+          "id": "org-1",
+          "created_at": "2024-05-01T10:00:00.123456Z",
+          "name": "my-org",
+          "plan": "TEAM"
+         }
+        ]
+       }
+      },
+      {
+       "status": 500,
+       "body": {
+        "message": "boom"
+       }
+      }
+     ]
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 200,
+     "body": {
+      "id": "d-1",
+      "cluster_id": "c-1"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 1,
+    "stdout_contains": "could not validate the access token: 500 Internal Server Error",
+    "requests": [
+     "GET /organization",
+     "GET /organization",
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization",
+     "GET /organization/org-1/cluster/c-1/status",
+     "GET /organization/org-1/cluster/c-1/deploymentHistoryV2",
      "GET /organization"
     ]
    }

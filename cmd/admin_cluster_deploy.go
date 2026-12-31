@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -76,7 +77,7 @@ qovery admin cluster deploy -f IsProduction=true --parallel-run=8 --refresh-dela
 qovery admin cluster deploy -f ClusterType=GCP --parallel-run=9 -f ClusterK8sVersion=1.27 -f CurrentStatus=DEPLOYMENT_ERROR --disable-dry-run
 `,
 		Run: func(cmd *cobra.Command, args []string) {
-			deployClusters()
+			deployClusters(cmd)
 		},
 	}
 	refreshDelay  int
@@ -84,6 +85,13 @@ qovery admin cluster deploy -f ClusterType=GCP --parallel-run=9 -f ClusterK8sVer
 	executionMode string
 	newK8sVersion string
 	parallelRuns  int
+	deployTimeout time.Duration
+	maxDuration   time.Duration
+)
+
+const (
+	adminClusterDeployTimeoutUsage     = "Maximum time to wait for each cluster deployment, from its start: 45m0s by default for a dry run, 1h30m0s with --disable-dry-run. A value set applies to both modes; a long upgrade may need more"
+	adminClusterDeployMaxDurationUsage = "Maximum time for the whole run, 0 for none: 1h10m0s by default for an unattended dry run (--no-confirm without --disable-dry-run or --new-k8s-version), none otherwise. Clusters not started by then are not started"
 )
 
 func init() {
@@ -94,14 +102,23 @@ func init() {
 	adminClusterDeployCmd.Flags().StringToStringVarP(&filters, "filters", "f", make(map[string]string), "Value(s) to filter the property selected separated by comma when multiple values are defined")
 	adminClusterDeployCmd.Flags().StringVarP(&executionMode, "execution-mode", "e", "batch", "Batch execution mode - 'batch' will wait for the N deployments to be finished and ask validation to continue - 'on-the-fly' will deploy continuously as soon as a slot is available")
 	adminClusterDeployCmd.Flags().StringVarP(&newK8sVersion, "new-k8s-version", "k", "", "K8S version when upgrading clusters")
+	adminClusterDeployCmd.Flags().DurationVar(&deployTimeout, "timeout", 0, adminClusterDeployTimeoutUsage)
+	adminClusterDeployCmd.Flags().DurationVar(&maxDuration, "max-duration", 0, adminClusterDeployMaxDurationUsage)
 	adminClusterCmd.AddCommand(adminClusterDeployCmd)
 
 }
 
-func deployClusters() {
+func deployClusters(cmd *cobra.Command) {
 	utils.GetAdminUrl()
 
-	_, _, err := utils.GetAccessToken(false)
+	flags := cmd.Flags()
+	timeout, budget, err := pkg.ClusterDeployDeadlines(deployTimeout, flags.Changed("timeout"), maxDuration, flags.Changed("max-duration"), dryRun, newK8sVersion != "", noConfirm)
+	if err != nil {
+		utils.PrintlnError(err)
+		os.Exit(1)
+	}
+
+	_, _, err = utils.GetAccessToken(false)
 	if err != nil {
 		utils.PrintlnError(err)
 		os.Exit(1)
@@ -118,7 +135,7 @@ func deployClusters() {
 		utils.PrintlnError(err)
 		os.Exit(1)
 	}
-	deployService, err := pkg.NewAdminClusterBatchDeployServiceImpl(dryRun, parallelRuns, refreshDelay, executionMode, newK8sVersion, noConfirm)
+	deployService, err := pkg.NewAdminClusterBatchDeployServiceImpl(dryRun, parallelRuns, refreshDelay, executionMode, newK8sVersion, noConfirm, timeout, budget)
 	if err != nil {
 		utils.PrintlnError(err)
 		os.Exit(1)

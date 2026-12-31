@@ -102,26 +102,68 @@ case("cluster list no token", C + ["list"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
 case("cluster list connection refused", C + ["list"], env={"ADMIN_URL": "http://127.0.0.1:1"})
 case("cluster list bad filter format", C + ["list", "-f", "nope"])
 # deploy
+# Each started cluster is followed in its deployment history: one read before the start (the cluster is busy while
+# its newest row is not final), then one read per check. A row is created after the read before the start when its
+# created_at is after the mock's Date header (NEW), before it when OLD.
+OLD = "2026-01-01T00:00:00Z"
+NEW = "2099-01-01T00:00:00Z"
+def row(dep_id, action_status, created_at=NEW, trigger_action="DEPLOY", dry_run=True, triggered_by="user-1", status="DEPLOYED"):
+    return {"identifier": {"deployment_id": dep_id, "cluster_id": "c"},
+            "auditing_data": {"created_at": created_at, "updated_at": created_at, "triggered_by": triggered_by},
+            "status": status, "action_status": action_status, "trigger_action": trigger_action, "operation": "",
+            "is_dry_run": dry_run, "reason": ""}
+def hist(*rows):
+    return {"page": 1, "page_size": 10, "results": list(rows)}
+BASE = hist(row("d-old", "SUCCESS", OLD))
+def history_fx(cid, *bodies, org="org-1"):
+    """The cluster's history reads answer each body in turn (the last one repeats); an int answers that status."""
+    return fx("GET", "/organization/%s/cluster/%s/deploymentHistoryV2" % (org, cid), query={"pageSize": "10"},
+              responses=[{"status": b, "body": {}} if isinstance(b, int) else {"status": 200, "body": b} for b in bodies])
+def started(cid, dep_id):
+    return fx("POST", "/cluster/deploy/%s" % cid, 200, {"id": dep_id, "cluster_id": cid})
+def ends(cid, dep_id, action_status, dry_run=True):
+    """A cluster with no run before, whose deployment dep_id ends with action_status at the first check."""
+    return [history_fx(cid, BASE, hist(row(dep_id, action_status, dry_run=dry_run), row("d-old", "SUCCESS", OLD))), started(cid, dep_id)]
 ST1 = [fx("GET", "/organization/org-1/cluster/c-1/status", body=cstatus("c-1", "DEPLOYED"))]
+ST2 = [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "DEPLOYED"))]
+LIST = "GET /listClustersEligibleToUpdate"
+def status_req(cid, org="org-1"):
+    return "GET /organization/%s/cluster/%s/status" % (org, cid)
+def history_req(cid, org="org-1"):
+    return "GET /organization/%s/cluster/%s/deploymentHistoryV2" % (org, cid)
+def deploy_req(cid):
+    return "POST /cluster/deploy/%s" % cid
 case("cluster deploy refused", C + ["deploy", "-f", "ClusterId=c-1"], stdin="no\n", fixtures=ST1)
 case("cluster deploy prompt eof", C + ["deploy", "-f", "ClusterId=c-1"], fixtures=ST1)
 case("cluster deploy dry run", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {})])
+     fixtures=ST1 + ends("c-1", "d-1", "SUCCESS"),
+     expect={"exit": 0, "stdout_contains": "- Timeout: 45m0s\n- MaxDuration: 1h10m0s\n"})
 case("cluster deploy confirmed", C + ["deploy", "-r", "0", "-y", "-f", "ClusterId=c-1"], stdin="yes\n",
-     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[{"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 200, "body": cstatus("c-1", "DEPLOYMENT_ERROR")}]),
-               fx("POST", "/cluster/deploy/c-1", 200, {})])
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[{"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 200, "body": cstatus("c-1", "DEPLOYMENT_ERROR")}])]
+              + ends("c-1", "d-1", "ERROR", dry_run=False),
+     expect={"exit": 0, "stdout_contains": "- Timeout: 1h30m0s\n- MaxDuration: off\n"})
+# the upgrade response has no deployment id: the upgrade is followed by the cluster's new DEPLOY row of the mode
+UPGRADE_ROW = row("d-up", "SUCCESS", dry_run=False, triggered_by=None)
 case("cluster deploy upgrade", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING"))])
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING")), history_fx("c-1", BASE, hist(UPGRADE_ROW, row("d-old", "SUCCESS", OLD)))],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n"})
+case("cluster deploy upgrade not found", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING")), history_fx("c-1", BASE)],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade", history_req("c-1"), history_req("c-1")]})
 case("cluster deploy upgrade 401 env token", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 401, {})],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 401, {}), history_fx("c-1", BASE)],
      expect={"stdout_contains": "is rejected (401 Unauthorized)",
-             "requests": ["GET /listClustersEligibleToUpdate", "GET /organization/org-1/cluster/c-1/status",
-                          "POST /cluster/c-1/upgrade"]})
-case("cluster deploy upgrade dry run", C + ["deploy", "-c", "-r", "0", "-k", "1.31", "-f", "ClusterId=c-1"], fixtures=ST1)
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade"]})
+case("cluster deploy upgrade dry run", C + ["deploy", "-c", "-r", "0", "-k", "1.31", "-f", "OrganizationId=org-1"], fixtures=ST1 + ST2,
+     expect={"exit": 0, "stdout_contains": "dry-run-disabled is false: skip cluster upgrade\nNo more deployment to process\n2 clusters without a deployment result:\n",
+             "requests": [LIST]})
 case("cluster deploy pending cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", body=cstatus("c-1", "DEPLOYING"))])
 case("cluster deploy request error", C + ["deploy", "-c", "-r", "0", "-y", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 500, {"message": "boom"})])
+     fixtures=ST1 + [history_fx("c-1", BASE), fx("POST", "/cluster/deploy/c-1", 500, {"message": "boom"})],
+     expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 500 Internal Server Error.", "START_UNCONFIRMED"],
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
 case("cluster deploy status error", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 404, {"message": "nope"})])
 case("cluster deploy status missing property", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
@@ -129,59 +171,73 @@ case("cluster deploy status missing property", C + ["deploy", "-c", "-r", "0", "
 case("cluster deploy status 401 env token", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 401, {})])
 case("cluster deploy two batches", C + ["deploy", "-r", "0", "-n", "1", "-f", "OrganizationId=org-1"], stdin="yes\nno\n",
-     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "DEPLOYED")), fx("POST", "/cluster/deploy/c-1", 200, {})])
+     fixtures=ST1 + ST2 + ends("c-1", "d-1", "SUCCESS") + ends("c-2", "d-2", "SUCCESS"))
 case("cluster deploy on the fly", C + ["deploy", "-c", "-r", "0", "-n", "0", "-e", "on-the-fly", "-f", "OrganizationId=org-1"],
-     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "STOPPED")), fx("POST", "/cluster/deploy/c-1", 200, {}), fx("POST", "/cluster/deploy/c-2", 200, {})])
+     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "STOPPED"))] + ends("c-1", "d-1", "SUCCESS") + ends("c-2", "d-2", "CANCELED"))
 # a cluster that can't be started or read ends on its own: the run goes on, and the cluster is listed without a result
-ST2 = [fx("GET", "/organization/org-1/cluster/c-2/status", body=cstatus("c-2", "DEPLOYED"))]
-LIST = "GET /listClustersEligibleToUpdate"
-def status_req(cid):
-    return "GET /organization/org-1/cluster/%s/status" % cid
-def deploy_req(cid):
-    return "POST /cluster/deploy/%s" % cid
 case("cluster deploy trigger refused", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"})],
+     fixtures=ST1 + [history_fx("c-1", BASE), fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"})],
      expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 400 Bad Request.",
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1")]})
 case("cluster deploy every cluster refused", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
-     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 404, {"message": "not found"})],
+     fixtures=ST1 + ST2 + [history_fx("c-1", BASE), history_fx("c-2", BASE),
+                           fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 404, {"message": "not found"})],
      expect={"exit": 0, "stdout_contains": ["No more deployment to process\n2 clusters without a deployment result:\n",
                                             "TRIGGER_REFUSED", "TRIGGER_REFUSED", "\n2 clusters deployed:\n"],
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
-# a 5xx on the start may come from a gateway in front of a deployment q-core started: not confirmed, never sent again
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2")]})
+# a 5xx on the start may come from a gateway in front of a deployment q-core started: never sent again, followed by the
+# cluster's own new row when there is one, not confirmed otherwise
 case("cluster deploy start 5xx not confirmed", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
-     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 502, body_raw="bad gateway"), fx("POST", "/cluster/deploy/c-2", 504, body_raw="gateway timeout")],
+     fixtures=ST1 + ST2 + [history_fx("c-1", BASE), history_fx("c-2", BASE),
+                           fx("POST", "/cluster/deploy/c-1", 502, body_raw="bad gateway"), fx("POST", "/cluster/deploy/c-2", 504, body_raw="gateway timeout")],
      expect={"exit": 0, "stdout_contains": [
          "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 502 Bad Gateway. bad gateway; it may run server-side, not started again\n",
          "[Organization 'my-org' - Cluster 'beta'] - Start not confirmed: could not deploy cluster : 504 Gateway Timeout. gateway timeout; it may run server-side, not started again\n",
          "No more deployment to process\n2 clusters without a deployment result:\n", "START_UNCONFIRMED", "START_UNCONFIRMED", "\n2 clusters deployed:\n"],
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2"),
+                          history_req("c-1"), history_req("c-2"), history_req("c-1"), history_req("c-2")]})
+case("cluster deploy start 504 followed", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, hist(row("d-own", "SUCCESS"), row("d-old", "SUCCESS", OLD))),
+                     fx("POST", "/cluster/deploy/c-1", 504, body_raw="gateway timeout")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-own, found in the deployment history\n"
+                                           "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1")]})
 case("cluster deploy start 404 refused", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 404, {"message": "not found"})],
+     fixtures=ST1 + [history_fx("c-1", BASE), fx("POST", "/cluster/deploy/c-1", 404, {"message": "not found"})],
      expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 404 Not Found.", "TRIGGER_REFUSED"],
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1")]})
 for status, reason, end in [(502, "Bad Gateway", "START_UNCONFIRMED"), (504, "Gateway Timeout", "START_UNCONFIRMED"), (400, "Bad Request", "TRIGGER_REFUSED")]:
-    line = ("Start not confirmed: %d %s; it may run server-side" if end == "START_UNCONFIRMED" else "Error on deploy: %d %s ") % (status, reason)
+    unconfirmed = end == "START_UNCONFIRMED"
+    line = ("Start not confirmed: %d %s; it may run server-side" if unconfirmed else "Error on deploy: %d %s ") % (status, reason)
     case("cluster deploy upgrade %d" % status, C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
-         fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", status, {"message": "boom"})],
+         fixtures=ST1 + [history_fx("c-1", BASE), fx("POST", "/cluster/c-1/upgrade", status, {"message": "boom"})],
          expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - " + line, end],
-                 "requests": [LIST, status_req("c-1"), "POST /cluster/c-1/upgrade"]})
-case("cluster deploy status 500 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
-     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
-         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 500, "body": {"message": "boom"}},
-         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}]), fx("POST", "/cluster/deploy/c-1", 200, {})],
-     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the cluster status, trying again at the next check: 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-1"), status_req("c-1")]})
-case("cluster deploy status 204 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
-     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
-         {"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 204}, {"status": 200, "body": cstatus("c-1", "DEPLOYED")}]),
-               fx("POST", "/cluster/deploy/c-1", 200, {})],
-     expect={"exit": 0, "stdout_contains": "Cannot read the cluster status, trying again at the next check: unexpected status 204 No Content\n",
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-1"), status_req("c-1")]})
+                 "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade"] + ([history_req("c-1")] * 2 if unconfirmed else [])})
+case("cluster deploy upgrade 504 followed", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, hist(UPGRADE_ROW, row("d-old", "SUCCESS", OLD))), fx("POST", "/cluster/c-1/upgrade", 504, {"message": "boom"})],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade", history_req("c-1")]})
+case("cluster deploy history 500 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, 500, hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cannot read the deployment history, trying again at the next check: unexpected status 500 Internal Server Error\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy history 204 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-1/deploymentHistoryV2", responses=[
+         {"status": 200, "body": BASE}, {"status": 204}, {"status": 200, "body": hist(row("d-1", "SUCCESS"))}]), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "Cannot read the deployment history, trying again at the next check: unexpected status 204 No Content\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy history not json while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-1/deploymentHistoryV2", responses=[
+         {"status": 200, "body": BASE}, {"status": 200, "body_raw": "[1]"}, {"status": 200, "body": hist(row("d-1", "SUCCESS"))}]), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "Cannot read the deployment history, trying again at the next check: the deployment history is not a JSON object\n"})
 case("cluster deploy status 500 before the start", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
-     fixtures=ST2 + [fx("GET", "/organization/org-1/cluster/c-1/status", 500, {"message": "boom"}), fx("POST", "/cluster/deploy/c-2", 200, {})],
+     fixtures=ST2 + [fx("GET", "/organization/org-1/cluster/c-1/status", 500, {"message": "boom"})] + ends("c-2", "d-2", "SUCCESS"),
      expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Not started: cannot read the cluster status: 500 Internal Server Error\n",
-             "requests": [LIST, status_req("c-1"), status_req("c-2"), deploy_req("c-2"), status_req("c-2")]})
+             "requests": [LIST, status_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2"), history_req("c-2")]})
+case("cluster deploy history 500 before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", 500)],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Not started: cannot read the deployment history: unexpected status 500 Internal Server Error\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1")]})
 case("cluster deploy status 204 before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 204)],
      expect={"exit": 0, "stdout_contains": "Not started: cannot read the cluster status: unexpected status 204 No Content\n",
@@ -191,35 +247,144 @@ case("cluster deploy status empty before the start", C + ["deploy", "-c", "-r", 
      expect={"exit": 0, "stdout_contains": "Not started: cannot read the cluster status: empty response body\n",
              "requests": [LIST, status_req("c-1")]})
 case("cluster deploy two clusters end in the same check", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
-     fixtures=ST1 + [fx("GET", "/organization/org-1/cluster/c-2/status", responses=[
-         {"status": 200, "body": cstatus("c-2", "DEPLOYED")}, {"status": 200, "body": cstatus("c-2", "DEPLOYMENT_ERROR")}]),
-               fx("POST", "/cluster/deploy/c-1", 200, {}), fx("POST", "/cluster/deploy/c-2", 200, {})],
+     fixtures=ST1 + ST2 + ends("c-1", "d-1", "SUCCESS") + ends("c-2", "d-2", "ERROR"),
      expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n[Organization 'my-org' - Cluster 'beta'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n",
-             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2"), status_req("c-1"), status_req("c-2")]})
-# an upgrade accepted with a body that doesn't decode has started: it is polled, not refused
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2"), history_req("c-1"), history_req("c-2")]})
+# an upgrade accepted with a body that doesn't decode has started: it is followed, not refused
 case("cluster deploy upgrade body not decoded", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
-     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, body_raw="x")],
-     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
-             "requests": [LIST, status_req("c-1"), "POST /cluster/c-1/upgrade", status_req("c-1")]})
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, body_raw="x"), history_fx("c-1", BASE, hist(UPGRADE_ROW))],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-up, found in the deployment history\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade", history_req("c-1")]})
+# the cluster ends by its own deployment's row: the same final tables whether the cluster status moves (q-core today)
+# or stays DEPLOYED during a dry run
+FOLLOWED = [history_fx("c-1", BASE, hist(row("d-1", "ONGOING", status="DEPLOYING"), row("d-old", "SUCCESS", OLD)),
+                       hist(row("d-1", "SUCCESS"), row("d-old", "SUCCESS", OLD))), started("c-1", "d-1")]
+FOLLOWED_OUT = ("[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-1\nChecking clusters' status in 0 seconds\n"
+                "[Organization 'my-org' - Cluster 'alpha'] - Deployment d-1 is still running (action status 'ONGOING')\nChecking clusters' status in 0 seconds\n"
+                "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n1 clusters deployed:\n")
+case("cluster deploy follows its row with the cluster status moving", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[{"status": 200, "body": cstatus("c-1", s)} for s in ("DEPLOYED", "DEPLOYING", "DEPLOYED")])] + FOLLOWED,
+     expect={"exit": 0, "stdout_contains": FOLLOWED_OUT,
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy follows its row with the cluster status never moving", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + FOLLOWED,
+     expect={"exit": 0, "stdout_contains": FOLLOWED_OUT,
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy row ends in error", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + ends("c-1", "d-1", "ERROR"),
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYMENT_ERROR' status \n"})
+case("cluster deploy row never run", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + ends("c-1", "d-1", "NEVER"),
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: its action status is NEVER\n"})
+case("cluster deploy row with an unknown action status", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, hist(row("d-1", "SOMETHING_NEW")), hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "Deployment d-1 is still running (action status 'SOMETHING_NEW')\n"})
+case("cluster deploy row lost", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, hist(row("d-1", "ONGOING")), BASE), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: it is no longer in the cluster's deployment history\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy history 404 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, 404), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for deployment d-1: cannot read the deployment history: unexpected status 404 Not Found\n"})
+case("cluster deploy busy by history", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", hist(row("d-running", "ONGOING", OLD, status="DEPLOYING", triggered_by="user-2")))],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster's state is 'DEPLOYING' (not a terminal state), sending it to waiting queue to be processed later\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1")]})
+# a start answered with no deployment id follows only the cluster's own new row: a DEPLOY row of the mode, created after
+# the read before the start, by this run's user once known
+SOMEONE_ELSES = [row("d-stop", "ONGOING", trigger_action="STOP"), row("d-delete", "ONGOING", trigger_action="DELETE"),
+                 row("d-real", "ONGOING", dry_run=False), row("d-before", "SUCCESS", OLD)]
+case("cluster deploy start with no id follows its own new row", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}),
+                     history_fx("c-1", BASE, hist(*SOMEONE_ELSES, row("d-own", "ONGOING")), hist(*SOMEONE_ELSES, row("d-own", "SUCCESS")))],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Following deployment d-own, found in the deployment history\n"})
+case("cluster deploy start with no id and someone else's rows", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}), history_fx("c-1", BASE, hist(*SOMEONE_ELSES))],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+# c-1's row teaches the run's user, user-1: c-2's row of another user is never followed
+BETA = "[Organization 'my-org' - Cluster 'beta'] - "
+ALPHA_DEPLOYED = "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n"
+NO_ID_NO_MATCH = "No result for its deployment: the start response has no deployment id and no new deployment of the cluster matches it\n"
+USER_CASES = (
+    ("another user's row", "user-2",
+     ALPHA_DEPLOYED + "Checking clusters' status in 0 seconds\n" + BETA + NO_ID_NO_MATCH + "No more deployment to process\n1 clusters without a deployment result:\n",
+     [history_req("c-2")]),
+    ("its user's row", "user-1",
+     ALPHA_DEPLOYED + BETA + "Following deployment d-2, found in the deployment history\n" + BETA + "Cluster deployed with 'DEPLOYED' status \nNo more deployment to process\n2 clusters deployed:\n",
+     []),
+)
+for name, by, out, more_reads in USER_CASES:
+    case("cluster deploy start with no id after a start with an id, " + name, C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+         fixtures=ST1 + ST2 + ends("c-1", "d-1", "SUCCESS") + [fx("POST", "/cluster/deploy/c-2", 200, {}),
+                  history_fx("c-2", BASE, hist(row("d-2", "SUCCESS", triggered_by=by)))],
+         expect={"exit": 0, "stdout_contains": out,
+                 "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), status_req("c-2"), history_req("c-2"), deploy_req("c-2"),
+                              history_req("c-1"), history_req("c-2")] + more_reads})
+# a row with no deployment id, missing or empty, is never followed, even when it passes every other test
+def without_id(r):
+    del r["identifier"]["deployment_id"]
+    return r
+case("cluster deploy start with no id and a row with an empty id", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 200, {}), history_fx("c-1", BASE, hist(row("", "SUCCESS"), row("d-old", "SUCCESS", OLD)))],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - " + NO_ID_NO_MATCH,
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1")]})
+case("cluster deploy upgrade and a row with no id", C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", 200, cstatus("c-1", "DEPLOYING")),
+                     history_fx("c-1", BASE, hist(without_id(row("d-up", "SUCCESS", dry_run=False, triggered_by=None)), row("d-old", "SUCCESS", OLD)))],
+     expect={"exit": 0, "stdout_contains": "/cluster/c-1/cluster-logs\nChecking clusters' status in 0 seconds\nChecking clusters' status in 0 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: the upgrade response has no deployment id and no new deployment of the cluster matches it; it may run server-side, not started again\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), "POST /cluster/c-1/upgrade", history_req("c-1"), history_req("c-1")]})
+# a history read signed in again after a 401 (stored token, refreshed by GET /organization)
+case("cluster deploy history 401 then signed in again", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
+     fixtures=ST1 + [history_fx("c-1", BASE, 401, hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), history_req("c-1"), "GET /organization", deploy_req("c-1"),
+                          history_req("c-1"), "GET /organization", "GET /organization", history_req("c-1")]})
+# deadlines: a check every 2 seconds past a 1 second timeout, so that the first read of a running row is past it
+# (the harness prints durations such as 1s as <DUR>)
+ONGOING = hist(row("d-1", "ONGOING"))
+case("cluster deploy timed out and never ended", C + ["deploy", "-c", "-r", "2", "--timeout", "1s", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [history_fx("c-1", BASE, ONGOING), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster timed out after <DUR>: deployment d-1 still runs server-side, not started again\nNo more deployment to process\n1 clusters without a deployment result:\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1")]})
+case("cluster deploy timed out keeps its slot until it ends", C + ["deploy", "-c", "-r", "2", "--timeout", "1s", "-n", "1", "-e", "on-the-fly", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + ST2 + [history_fx("c-1", BASE, ONGOING, hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")] + ends("c-2", "d-2", "SUCCESS"),
+     expect={"exit": 0, "stdout_contains": "not started again\nEvery slot is held by a timed-out cluster: waiting for one to end\nChecking clusters' status in 2 seconds\n[Organization 'my-org' - Cluster 'alpha'] - Cluster deployed with 'DEPLOYED' status \n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1"), history_req("c-1"), history_req("c-1"),
+                          status_req("c-2"), history_req("c-2"), deploy_req("c-2"), history_req("c-2")]})
+ST3 = [fx("GET", "/organization/org-2/cluster/c-3/status", body=cstatus("c-3", "STOPPED"))]
+case("cluster deploy batch after a timed out cluster", C + ["deploy", "-c", "-r", "2", "--timeout", "1s", "-n", "2", "-f", "ClusterId=c-1,c-2,c-3", "-f", "CurrentStatus=DEPLOYED,STOPPED"], stdin="yes\n",
+     fixtures=ST1 + ST2 + ST3 + [history_fx("c-1", BASE, ONGOING, hist(row("d-1", "SUCCESS"))), started("c-1", "d-1")] + ends("c-2", "d-2", "SUCCESS")
+              + [history_fx("c-3", BASE, hist(row("d-3", "SUCCESS")), org="org-2"), started("c-3", "d-3")],
+     expect={"exit": 0, "stdout_contains": "Timed out and still running server-side: 1, each keeping its slot\nDo you want to continue next batch of 2 deployments ?\n"})
+case("cluster deploy whole-run budget reached", C + ["deploy", "-c", "-r", "2", "--max-duration", "1s", "-n", "1", "-e", "on-the-fly", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + ST2 + [history_fx("c-1", BASE, ONGOING), started("c-1", "d-1")],
+     expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Cluster timed out: whole-run budget of <DUR> reached, deployment d-1 still runs server-side, not started again\n[Organization 'my-org' - Cluster 'beta'] - Not started: whole-run budget of <DUR> reached\nNo more deployment to process\n2 clusters without a deployment result:\n",
+             "requests": [LIST, status_req("c-1"), history_req("c-1"), deploy_req("c-1")]})
+case("cluster deploy timeout zero", C + ["deploy", "-c", "--timeout", "0", "-f", "ClusterId=c-1"], expect={"exit": 1, "requests": []})
+case("cluster deploy timeout negative", C + ["deploy", "-c", "--timeout=-5m", "-f", "ClusterId=c-1"], expect={"exit": 1, "requests": []})
+case("cluster deploy max duration negative", C + ["deploy", "-c", "--max-duration=-1h", "-f", "ClusterId=c-1"], expect={"exit": 1, "requests": []})
+case("cluster deploy timeout set", C + ["deploy", "-y", "--timeout", "2h", "--max-duration", "0", "-f", "ClusterId=c-1"], stdin="no\n", fixtures=ST1,
+     expect={"exit": 0, "stdout_contains": "- Timeout: 2h0m0s\n- MaxDuration: off\n"})
+case("cluster deploy timeout not a duration", C + ["deploy", "--timeout", "soon", "-f", "ClusterId=c-1"])
 # the stored token stops validating (GET /organization) between the start of the run and the deploy request
 ORGS = {"results": [{"id": "org-1", "created_at": "2024-05-01T10:00:00.123456Z", "name": "my-org", "plan": "TEAM"}]}
 def orgs_failing_at(n):
     return fx("GET", "/organization", responses=[{"status": 200, "body": ORGS}] * (n - 1) + [{"status": 500, "body": {"message": "boom"}}])
-# a status read gets a 401 and the client can't be fetched again after it: the command stops, before the start or while polling
+# a status or history read gets a 401 and the client can't be fetched again after it: the command stops, before the start or while polling
 case("cluster deploy token error on the read before the start", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", 401, {}), orgs_failing_at(5)],
      expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
              "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization", "GET /organization"]})
 case("cluster deploy token error on a read while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
-     fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[{"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 401, "body": {}}]),
-               fx("POST", "/cluster/deploy/c-1", 200, {}), orgs_failing_at(6)],
+     fixtures=ST1 + [history_fx("c-1", BASE, 401), started("c-1", "d-1"), orgs_failing_at(6)],
      expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
-             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization", deploy_req("c-1"),
-                          status_req("c-1"), "GET /organization", "GET /organization"]})
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), history_req("c-1"), "GET /organization", deploy_req("c-1"),
+                          history_req("c-1"), "GET /organization", "GET /organization"]})
 case("cluster deploy token error in the loop", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"], env={"QOVERY_CLI_ACCESS_TOKEN": ""},
-     fixtures=ST1 + [orgs_failing_at(4), fx("POST", "/cluster/deploy/c-1", 200, {})],
+     fixtures=ST1 + [history_fx("c-1", BASE), orgs_failing_at(4), started("c-1", "d-1")],
      expect={"exit": 1, "stdout_contains": "could not validate the access token: 500 Internal Server Error",
-             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), "GET /organization"]})
+             "requests": ["GET /organization", "GET /organization", LIST, "GET /organization", status_req("c-1"), history_req("c-1"), "GET /organization"]})
 case("cluster deploy too many parallel runs", C + ["deploy", "-n", "25", "-f", "ClusterId=c-1"])
 case("cluster deploy no cluster", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=none"])
 case("cluster deploy unknown filter", C + ["deploy", "-f", "Nope=x"], ignore=["stdout"])
