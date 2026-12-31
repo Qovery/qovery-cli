@@ -4,6 +4,7 @@
 #   FAKE_<KEY>        output (printed with a trailing newline when not empty)
 #   FAKE_<KEY>_<N>    output of the N-th call with this key (falls back to FAKE_<KEY>)
 #   FAKE_<KEY>_EXIT   exit code (default 0), FAKE_<KEY>_EXIT_<N> for the N-th call
+#   FAKE_<KEY>_STDERR printed on stderr before the output
 # KEY is the upper-cased tool name, plus the sub-command (and its action for cluster/registry/network),
 # e.g. K3D_CLUSTER_LIST, DOCKER_INFO, DOCKER_NETWORK_LS, DOCKER_INSPECT, HELM_LIST, HELM_UPGRADE, KUBECTL.
 tool=${0##*/}
@@ -20,5 +21,7 @@ n=$((n + 1))
 printf '%s\n' "$n" > "$counter"
 eval "out=\${FAKE_${key}_${n}-\${FAKE_${key}-}}"
 eval "code=\${FAKE_${key}_EXIT_${n}-\${FAKE_${key}_EXIT-0}}"
+eval "err=\${FAKE_${key}_STDERR-}"
+[ -n "$err" ] && printf '%s\n' "$err" >&2
 [ -n "$out" ] && printf '%s\n' "$out"
 exit "$code"

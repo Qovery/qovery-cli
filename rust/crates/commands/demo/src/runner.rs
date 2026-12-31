@@ -143,6 +143,8 @@ pub(crate) trait CommandRunner {
     fn look_path(&mut self, name: &str) -> Result<(), String>;
     fn run(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult;
     fn run_quiet(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult;
+    /// `run_quiet` returning stdout only, for output parsed as JSON: a warning on stderr would break it.
+    fn run_quiet_stdout(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult;
     /// Keeps the output out of the debug log, which is uploaded on failure.
     fn run_unlogged(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult;
     /// Logs only the command line and never writes to the terminal: the caller logs the output it keeps. The
@@ -176,6 +178,9 @@ impl CommandRunner for ExecRunner {
     fn run_quiet(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult {
         self.execute(cancel, false, true, None, name, args)
     }
+    fn run_quiet_stdout(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult {
+        self.execute_output(cancel, false, true, None, true, name, args)
+    }
     fn run_unlogged(&mut self, cancel: Cancel, name: &str, args: &[String]) -> RunResult {
         self.execute(cancel, false, false, None, name, args)
     }
@@ -200,6 +205,22 @@ impl ExecRunner {
         name: &str,
         args: &[String],
     ) -> RunResult {
+        self.execute_output(cancel, visible, log_output, silent, false, name, args)
+    }
+
+    /// `executeOutput`: returns stdout and stderr, or stdout only when `stdout_only` is set. Logs and the output
+    /// shown on failure always have both.
+    #[allow(clippy::too_many_arguments)]
+    fn execute_output(
+        &mut self,
+        cancel: Cancel,
+        visible: bool,
+        log_output: bool,
+        silent: Option<Duration>,
+        stdout_only: bool,
+        name: &str,
+        args: &[String],
+    ) -> RunResult {
         let mut parts = vec![name.to_string()];
         parts.extend(args.iter().cloned());
         let command_line = parts.join(" ");
@@ -219,17 +240,19 @@ impl ExecRunner {
         if stream_output && let Some(out) = &self.out {
             writers.push(out.clone());
         }
-        let (output, result) = match silent {
-            Some(timeout) => run_command_with_wait_delay(
-                cancel,
-                Some(Instant::now() + timeout),
-                name,
-                args,
-                &writers,
-                DEMO_DIAGNOSTIC_KILL_GRACE,
-            ),
-            None => run_command(cancel, name, args, &writers),
+        let (deadline, wait_delay) = match silent {
+            Some(timeout) => (Some(Instant::now() + timeout), DEMO_DIAGNOSTIC_KILL_GRACE),
+            None => (None, DEMO_COMMAND_INTERRUPT_GRACE),
         };
+        let (output, stdout, result) = spawn_supervised(
+            cancel,
+            deadline,
+            name,
+            args,
+            &writers,
+            wait_delay,
+            stdout_only,
+        );
         if result.is_err()
             && !stream_output
             && silent.is_none()
@@ -239,6 +262,9 @@ impl ExecRunner {
                 write_to(out, &format!("$ {command_line}\n"));
             }
             let _ = out.borrow_mut().write_all(&output);
+        }
+        if stdout_only {
+            return (stdout, result);
         }
         (output, result)
     }
@@ -285,6 +311,7 @@ fn interrupt(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+#[cfg(test)]
 /// `exec.CommandContext(ctx, name, args...)` with `Cancel` sending SIGINT and `WaitDelay` set to the interrupt
 /// grace; stdout and stderr go, combined, to the returned buffer and to `writers`.
 fn run_command(cancel: Cancel, name: &str, args: &[String], writers: &[Sink]) -> RunResult {
@@ -298,6 +325,7 @@ fn run_command(cancel: Cancel, name: &str, args: &[String], writers: &[Sink]) ->
     )
 }
 
+#[cfg(test)]
 /// `run_command` whose process is also interrupted at `deadline`.
 fn run_command_with_wait_delay(
     cancel: Cancel,
@@ -307,23 +335,51 @@ fn run_command_with_wait_delay(
     writers: &[Sink],
     wait_delay: Duration,
 ) -> RunResult {
+    let (output, _, result) =
+        spawn_supervised(cancel, deadline, name, args, writers, wait_delay, false);
+    (output, result)
+}
+
+/// Output of a supervised command: stdout and stderr combined, stdout alone (only filled when stdout and stderr
+/// are read apart), and the result.
+type SupervisedResult = (Vec<u8>, Vec<u8>, Result<(), ExecError>);
+
+/// Runs the command like `run_command_with_wait_delay`. With `stdout_only`, stderr goes through its own pipe so
+/// that stdout can be returned alone.
+fn spawn_supervised(
+    cancel: Cancel,
+    deadline: Option<Instant>,
+    name: &str,
+    args: &[String],
+    writers: &[Sink],
+    wait_delay: Duration,
+    stdout_only: bool,
+) -> SupervisedResult {
     if cancel.is_canceled() {
         return (
+            Vec::new(),
             Vec::new(),
             Err(ExecError::new(crate::failure::CONTEXT_CANCELED)),
         );
     }
     let program = match look_path(name) {
         Ok(p) => p,
-        Err(e) => return (Vec::new(), Err(ExecError::new(e))),
+        Err(e) => return (Vec::new(), Vec::new(), Err(ExecError::new(e))),
     };
     let (mut reader, writer) = match std::io::pipe() {
         Ok(p) => p,
-        Err(e) => return (Vec::new(), Err(ExecError::new(e.to_string()))),
+        Err(e) => return (Vec::new(), Vec::new(), Err(ExecError::new(e.to_string()))),
     };
-    let writer2 = match writer.try_clone() {
-        Ok(w) => w,
-        Err(e) => return (Vec::new(), Err(ExecError::new(e.to_string()))),
+    let (stderr_reader, writer2) = if stdout_only {
+        match std::io::pipe() {
+            Ok((r, w)) => (Some(r), w),
+            Err(e) => return (Vec::new(), Vec::new(), Err(ExecError::new(e.to_string()))),
+        }
+    } else {
+        match writer.try_clone() {
+            Ok(w) => (None, w),
+            Err(e) => return (Vec::new(), Vec::new(), Err(ExecError::new(e.to_string()))),
+        }
     };
     let mut command = Command::new(program);
     #[cfg(unix)]
@@ -340,28 +396,37 @@ fn run_command_with_wait_delay(
         Err(e) => {
             return (
                 Vec::new(),
+                Vec::new(),
                 Err(ExecError::new(format!("fork/exec {name}: {e}"))),
             );
         }
     };
 
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 8192];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    });
+    // Each chunk says whether it is kept apart as stdout, which only happens with `stdout_only`; the channel closes
+    // once every pipe is closed.
+    let (tx, rx) = mpsc::channel::<(bool, Vec<u8>)>();
+    if let Some(mut stderr_reader) = stderr_reader {
+        let tx = tx.clone();
+        std::thread::spawn(move || forward(&mut stderr_reader, false, &tx));
+    }
+    std::thread::spawn(move || forward(&mut reader, stdout_only, &tx));
 
     // Returning drops `rx`: what an orphaned grandchild may still write past `WaitDelay` is discarded.
     supervise(cancel, deadline, &mut child, &rx, writers, wait_delay)
+}
+
+fn forward(reader: &mut std::io::PipeReader, stdout: bool, tx: &mpsc::Sender<(bool, Vec<u8>)>) {
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if tx.send((stdout, buf[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 /// `exec.ErrWaitDelay`.
@@ -381,11 +446,12 @@ fn supervise(
     cancel: Cancel,
     deadline: Option<Instant>,
     child: &mut std::process::Child,
-    rx: &mpsc::Receiver<Vec<u8>>,
+    rx: &mpsc::Receiver<(bool, Vec<u8>)>,
     writers: &[Sink],
     wait_delay: Duration,
-) -> RunResult {
+) -> SupervisedResult {
     let mut output = Vec::new();
+    let mut stdout = Vec::new();
     let mut pipe_open = true;
     let mut exited: Option<ExitStatus> = None;
     let mut interrupted = false;
@@ -395,8 +461,11 @@ fn supervise(
     loop {
         if pipe_open {
             match rx.recv_timeout(POLL_INTERVAL) {
-                Ok(chunk) => {
+                Ok((from_stdout, chunk)) => {
                     output.extend_from_slice(&chunk);
+                    if from_stdout {
+                        stdout.extend_from_slice(&chunk);
+                    }
                     for w in writers {
                         let _ = w.borrow_mut().write_all(&chunk);
                     }
@@ -414,7 +483,7 @@ fn supervise(
                     wait_delay_start.get_or_insert_with(Instant::now);
                 }
                 Ok(None) => {}
-                Err(e) => return (output, Err(ExecError::new(e.to_string()))),
+                Err(e) => return (output, stdout, Err(ExecError::new(e.to_string()))),
             }
         }
         let done = cancel.is_canceled() || deadline.is_some_and(|d| Instant::now() >= d);
@@ -437,18 +506,19 @@ fn supervise(
             && !pipe_open
         {
             if !status.success() {
-                return (output, Err(exit_error(status)));
+                return (output, stdout, Err(exit_error(status)));
             }
             if interrupted {
                 return (
                     output,
+                    stdout,
                     Err(ExecError::new(crate::failure::CONTEXT_CANCELED)),
                 );
             }
             if wait_delay_expired {
-                return (output, Err(ExecError::new(ERR_WAIT_DELAY)));
+                return (output, stdout, Err(ExecError::new(ERR_WAIT_DELAY)));
             }
-            return (output, Ok(()));
+            return (output, stdout, Ok(()));
         }
     }
 }
@@ -491,6 +561,36 @@ pub(crate) mod tests {
         assert!(text(&terminal).contains("diagnostic"));
         assert!(text(&log).contains("$ /bin/sh -c"));
         assert!(text(&log).contains("diagnostic"));
+    }
+
+    #[test]
+    fn exec_runner_keeps_stderr_out_of_the_parsed_output() {
+        let (terminal, out) = buffer();
+        let (log, log_sink) = buffer();
+        let mut runner = ExecRunner {
+            out: Some(out),
+            log: Some(log_sink),
+            debug: false,
+        };
+
+        let (output, err) = runner.run_quiet_stdout(
+            Cancel::new(),
+            "/bin/sh",
+            &sh("printf warning >&2; printf '[]'"),
+        );
+
+        assert!(err.is_ok());
+        assert_eq!(b"[]".to_vec(), output);
+        assert!(text(&log).contains("warning"));
+        assert!(text(&terminal).is_empty());
+
+        let (_, err) = runner.run_quiet_stdout(
+            Cancel::new(),
+            "/bin/sh",
+            &sh("printf diagnostic >&2; exit 7"),
+        );
+        assert!(err.is_err());
+        assert!(text(&terminal).contains("diagnostic"));
     }
 
     #[test]

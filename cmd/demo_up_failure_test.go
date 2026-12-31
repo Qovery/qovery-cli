@@ -398,3 +398,30 @@ func TestDemoUpExplainsTheMissingPermissionWhenCredentialsCannotBeCreated(t *tes
 	assert.Equal(t, demoAPIOperationCreateOnPremiseCredentials, last.APIOperation)
 	assert.Equal(t, http.StatusForbidden, last.HTTPStatus)
 }
+
+func TestDemoAdminUpPointsToTheOrganizationFlagWhenTheLoginCannotAccessIt(t *testing.T) {
+	forbidden := &demoAPIError{statusCode: http.StatusForbidden, err: errors.New("403 Forbidden")}
+	for name, api := range map[string]*fakeDemoAPI{
+		"credentials list":     {credentialsErr: forbidden},
+		"credentials creation": {credentialsErr: fmt.Errorf("%w: %w", errDemoCredentialsCreation, forbidden)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			orchestrator := demoOrchestrator{
+				api:   api,
+				local: &fakeDemoLocal{},
+				clock: &fakeDemoClock{now: time.Date(2026, 12, 5, 1, 24, 0, 0, time.UTC)},
+				out:   &bytes.Buffer{},
+			}
+			cfg := testDemoConfig()
+			cfg.ExistingKubeContext = "vcluster_qls-a"
+
+			err := orchestrator.Up(context.Background(), cfg)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "--organization-id")
+			assert.Contains(t, err.Error(), "`qovery admin demo up`")
+			assert.NotContains(t, err.Error(), "qovery context set")
+			assert.NotContains(t, err.Error(), "`qovery demo up`")
+		})
+	}
+}
