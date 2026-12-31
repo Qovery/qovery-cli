@@ -100,6 +100,14 @@ def ws_cases():
     c("shell ws context token", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_CLI_ACCESS_TOKEN": ""}, stdin="id\n")
     c("shell ws connection refused", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "ws://127.0.0.1:1"}, timeout=7)
     c("shell ws malformed url", FLAGS + ["my-app", "--pod", "basic"], env={"QOVERY_WS_URL": "http://127.0.0.1:1"}, timeout=7)
+    # QOVERY_SHELL_RECONNECT_DELAY turns the 5/10/20/40/60 s waits into 10/20/40/80/120 ms
+    fast = {"QOVERY_SHELL_RECONNECT_DELAY": "10ms"}
+    c("shell ws gives up after closes", FLAGS + ["my-app", "--pod", "give-up"], env=fast)
+    c("shell ws gives up after dial errors", FLAGS + ["my-app", "--pod", "basic"], env=dict(fast, QOVERY_WS_URL="ws://127.0.0.1:1"))
+    c("shell ws gives up after rejected upgrades", FLAGS + ["my-app", "--pod", "reject-always"], env=fast)
+    c("shell ws output resets the retries", FLAGS + ["my-app", "--pod", "reset"], env=fast)
+    c("shell ws one id per run", FLAGS + ["my-app", "--pod", "same-id"], env=fast)
+    c("shell ws refusal stops at once", FLAGS + ["my-app", "--pod", "permission"], env=fast)
     c("shell ws direct falls back", FLAGS + ["my-app", "--pod", "basic", "--direct"], stdin="ls -l\n",
       fixtures=[{"method": "POST", "path": "/service/app-1/podAccessCredential", "status": 409, "body": {"reason": "not_in_this_build", "message": ""}}],
       skip_requests=["POST /service/app-1/podAccessCredential"],

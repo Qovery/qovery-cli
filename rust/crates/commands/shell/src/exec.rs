@@ -1,6 +1,8 @@
 //! Port of `pkg.ExecShell` (`pkg/shell.go`): the shell session over the websocket gateway, reconnecting
-//! every 5 seconds until the remote shell exits (close 1000), the gateway rejects the session (1007/1008),
-//! stdin fails, SIGINT or SIGTERM is received, or the user types Ctrl+C or Ctrl+D while disconnected.
+//! after 5, 10, 20, 40, then 60 seconds until the remote shell exits (close 1000), the gateway rejects the
+//! session (1007/1008), 8 attempts in a row fail (a dial error, or a close before any output), stdin fails,
+//! SIGINT or SIGTERM is received, or the user types Ctrl+C or Ctrl+D while disconnected. Every dial of a run
+//! carries the same random `external_request_id`.
 //!
 //! * stdin is a terminal: raw mode, the terminal size is sent in the request, input and output go through the
 //!   console (Go `console.Current()`: the first of stderr, stdout, stdin that is a terminal). What is typed while
@@ -30,7 +32,15 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 const STDIN_BUFFER_SIZE: usize = 4096;
+/// The first wait before a reconnect; each failed attempt in a row doubles the next one, up to
+/// `MAX_RECONNECT_DELAY`.
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(60);
+/// Failed attempts in a row that end the shell: each attempt passes the gateway's permission check, and each
+/// check writes an audit entry.
+const MAX_FAILED_ATTEMPTS: u32 = 8;
+/// Overrides `RECONNECT_DELAY` with a Go duration, the later waits scaling with it.
+const RECONNECT_DELAY_ENV: &str = "QOVERY_SHELL_RECONNECT_DELAY";
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 /// Must be > 2 x PING_INTERVAL so that a healthy connection always receives a pong before the deadline fires.
 const READ_TIMEOUT: Duration = Duration::from_secs(75);
@@ -205,7 +215,8 @@ async fn run(req: ShellRequest, path: &str, interactive: bool, io: Io) {
         });
     }
 
-    let url = crate::query::websocket_request_url(path, &req.query());
+    let url = run_url(&req, path);
+    let mut attempts = Attempts::new(first_reconnect_delay());
 
     loop {
         if state.done() {
@@ -238,7 +249,7 @@ async fn run(req: ShellRequest, path: &str, interactive: bool, io: Io) {
                     continue;
                 }
                 logrus::error(format!("WebSocket connection failed: {e} {request_id}"));
-                wait_to_retry(&state, RECONNECT_DELAY).await;
+                retry_after_failure(&state, &mut attempts, &e).await;
                 continue;
             }
         };
@@ -261,24 +272,29 @@ async fn run(req: ShellRequest, path: &str, interactive: bool, io: Io) {
             peer,
         ));
         let mut reader_finished = false;
+        let mut session_end = SessionEnd::default();
+        let mut write_error = None;
         let mut ping = tokio::time::interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
 
         loop {
             tokio::select! {
                 _ = state.cancelled() => break,
-                _ = &mut reader => {
+                end = &mut reader => {
                     reader_finished = true;
+                    session_end = end.unwrap_or_default();
                     break;
                 }
                 Some(msg) = stdin_rx.recv() => {
                     if let Err(e) = sink.send(Message::Binary(msg)).await {
                         logrus::error(format!("Write error:{e}"));
+                        write_error = Some(e.to_string());
                         break;
                     }
                 }
                 _ = ping.tick() => {
                     if let Err(e) = sink.send(Message::Ping(Vec::new())).await {
                         logrus::error(format!("Ping error:{e}"));
+                        write_error = Some(e.to_string());
                         break;
                     }
                 }
@@ -297,23 +313,116 @@ async fn run(req: ShellRequest, path: &str, interactive: bool, io: Io) {
         // wsConn.Close(): a reader blocked on the connection fails with "use of closed network connection"
         if !reader_finished {
             let _ = close_tx.send(());
-            let _ = reader.await;
+            session_end = reader.await.unwrap_or_default();
         }
         drop(sink);
 
         if state.normal_exit() || state.user_cancelled() {
             state.cancel();
         }
-        if !state.done() {
-            wait_to_retry(&state, RECONNECT_DELAY).await;
+        if state.done() {
+            continue;
+        }
+        if session_end.output {
+            wait_to_retry(&state, attempts.succeeded()).await;
+            continue;
+        }
+        let reason = write_error.unwrap_or(session_end.reason);
+        retry_after_failure(&state, &mut attempts, &reason).await;
+    }
+}
+
+/// The url of every dial of one run: they all carry its random `external_request_id`, so that the gateway's logs
+/// tie the attempts of a run together.
+fn run_url(req: &ShellRequest, path: &str) -> String {
+    let mut query = req.query();
+    query.add("external_request_id", uuid::Uuid::new_v4().to_string());
+    crate::query::websocket_request_url(path, &query)
+}
+
+/// How a connection ended: whether the remote shell sent anything, and the error that closed it.
+#[derive(Debug, Default)]
+struct SessionEnd {
+    output: bool,
+    reason: String,
+}
+
+/// The failed attempts in a row of one run, and the wait before the next attempt.
+struct Attempts {
+    first_delay: Duration,
+    failures: u32,
+}
+
+impl Attempts {
+    fn new(first_delay: Duration) -> Self {
+        Attempts {
+            first_delay,
+            failures: 0,
+        }
+    }
+
+    /// The wait after one more failed attempt, or `None` to give up.
+    fn failed(&mut self) -> Option<Duration> {
+        self.failures += 1;
+        (self.failures < MAX_FAILED_ATTEMPTS).then(|| retry_delay(self.first_delay, self.failures))
+    }
+
+    /// The wait after a session that showed output: the next attempt starts a new series.
+    fn succeeded(&mut self) -> Duration {
+        self.failures = 0;
+        retry_delay(self.first_delay, 1)
+    }
+}
+
+/// `retryDelay`: the wait after `failures` failed attempts in a row (from 1), `first` doubled at each failure, at
+/// most `MAX_RECONNECT_DELAY / RECONNECT_DELAY` times `first`.
+fn retry_delay(first: Duration, failures: u32) -> Duration {
+    let ceiling =
+        first.saturating_mul((MAX_RECONNECT_DELAY.as_secs() / RECONNECT_DELAY.as_secs()) as u32);
+    let mut delay = first;
+    for _ in 1..failures {
+        if delay >= ceiling {
+            break;
+        }
+        delay = delay.saturating_mul(2);
+    }
+    delay.min(ceiling)
+}
+
+/// `firstReconnectDelay`: `RECONNECT_DELAY`, or the positive Go duration set in `RECONNECT_DELAY_ENV`.
+fn first_reconnect_delay() -> Duration {
+    first_reconnect_delay_from(&std::env::var(RECONNECT_DELAY_ENV).unwrap_or_default())
+}
+
+fn first_reconnect_delay_from(value: &str) -> Duration {
+    match qovery_log::gofmt::parse_duration(value) {
+        Ok(delay) if !delay.is_zero() => delay,
+        _ => RECONNECT_DELAY,
+    }
+}
+
+/// Waits before the next attempt, or gives up and cancels the shell after `MAX_FAILED_ATTEMPTS` failed ones in a row.
+async fn retry_after_failure(state: &State, attempts: &mut Attempts, reason: &str) {
+    match attempts.failed() {
+        Some(delay) => wait_to_retry(state, delay).await,
+        None => {
+            logrus::error(give_up_message(reason));
+            state.cancel();
         }
     }
 }
 
+fn give_up_message(reason: &str) -> String {
+    format!(
+        "Shell connection failed {MAX_FAILED_ATTEMPTS} times in a row, last error: {reason}. Run 'qovery shell' again."
+    )
+}
+
+/// The `%g` of Go's `delay.Seconds()`.
 fn retry_hint(delay: Duration) -> String {
     format!(
         "Retrying in {} seconds, press Ctrl+C to stop.",
-        delay.as_secs()
+        delay.as_secs_f64()
     )
 }
 
@@ -332,30 +441,33 @@ async fn read_websocket_connection(
     mut closed: oneshot::Receiver<()>,
     local: String,
     peer: String,
-) {
+) -> SessionEnd {
+    let mut end = SessionEnd::default();
     let mut deadline = Instant::now() + READ_TIMEOUT;
     loop {
         if state.is_cancelled() {
-            return;
+            return end;
         }
         let frame = tokio::select! {
             biased;
             _ = &mut closed => {
+                end.reason = ws::closed_connection_error(&local, &peer);
                 logrus::error(format!(
                     "error while reading on websocket {request_id}: {}  ",
-                    ws::closed_connection_error(&local, &peer)
+                    end.reason
                 ));
-                return;
+                return end;
             }
             r = tokio::time::timeout_at(deadline, ws::next_frame(&mut source)) => r,
         };
         let frame = match frame {
             Err(_) => {
+                end.reason = ws::read_timeout_error(&local, &peer);
                 logrus::error(format!(
                     "error while reading on websocket {request_id}: {}  ",
-                    ws::read_timeout_error(&local, &peer)
+                    end.reason
                 ));
-                return;
+                return end;
             }
             Ok(f) => f,
         };
@@ -363,44 +475,52 @@ async fn read_websocket_connection(
             Ok(Frame::Pong) => deadline = Instant::now() + READ_TIMEOUT,
             Ok(Frame::Text(_)) => continue,
             Ok(Frame::Binary(msg)) => {
+                end.output = true;
                 if let Err(e) = out.write(&msg) {
                     logrus::error(format!("error while writing in console: {e}"));
-                    return;
+                    return end;
                 }
             }
             Err(ReadError::Other(e)) => {
                 logrus::error(format!(
                     "error while reading on websocket {request_id}: {e}  "
                 ));
-                return;
+                end.reason = e;
+                return end;
             }
             Err(err @ ReadError::Close(_)) => {
-                let ReadError::Close(c) = &err else {
-                    unreachable!()
-                };
-                match c.code {
-                    1000 => {
-                        logrus::info("** shell terminated bye **");
-                        state.normal_exit.store(true, Ordering::SeqCst);
-                    }
-                    1007 | 1008 => {
-                        logrus::error(format!(
-                            "Shell connection {request_id} rejected: check your permissions or run 'qovery auth'"
-                        ));
-                        state.cancel();
-                    }
-                    _ if is_agent_response_timeout(&err) => logrus::warn(format!(
-                        "Shell session {request_id} timed out while the agent was preparing your connection. Retrying..."
-                    )),
-                    1011 => logrus::warn(format!(
-                        "{} Closing {request_id} and Retrying...",
-                        service_unavailable_message("Shell")
-                    )),
-                    _ => logrus::error(format!("connection {request_id} closed by server: {c}")),
-                }
-                return;
+                on_close(&state, &err, &request_id);
+                end.reason = err.to_string();
+                return end;
             }
         }
+    }
+}
+
+/// What a close frame does to the shell: 1000 ends it, 1007 and 1008 refuse it for good, the others retry.
+fn on_close(state: &State, err: &ReadError, request_id: &str) {
+    let ReadError::Close(c) = err else {
+        return;
+    };
+    match c.code {
+        1000 => {
+            logrus::info("** shell terminated bye **");
+            state.normal_exit.store(true, Ordering::SeqCst);
+        }
+        1007 | 1008 => {
+            logrus::error(format!(
+                "Shell connection {request_id} rejected: check your permissions or run 'qovery auth'"
+            ));
+            state.cancel();
+        }
+        _ if is_agent_response_timeout(err) => logrus::warn(format!(
+            "Shell session {request_id} timed out while the agent was preparing your connection. Retrying..."
+        )),
+        1011 => logrus::warn(format!(
+            "{} Closing {request_id} and Retrying...",
+            service_unavailable_message("Shell")
+        )),
+        _ => logrus::error(format!("connection {request_id} closed by server: {c}")),
     }
 }
 
@@ -641,6 +761,146 @@ mod tests {
         assert_eq!(
             retry_hint(RECONNECT_DELAY),
             "Retrying in 5 seconds, press Ctrl+C to stop."
+        );
+        assert_eq!(
+            retry_hint(MAX_RECONNECT_DELAY),
+            "Retrying in 60 seconds, press Ctrl+C to stop."
+        );
+        assert_eq!(
+            retry_hint(Duration::from_millis(120)),
+            "Retrying in 0.12 seconds, press Ctrl+C to stop."
+        );
+    }
+
+    fn secs(waits: &[u64]) -> Vec<Duration> {
+        waits.iter().copied().map(Duration::from_secs).collect()
+    }
+
+    #[test]
+    fn failed_attempts_back_off_then_give_up_at_the_eighth() {
+        let mut attempts = Attempts::new(RECONNECT_DELAY);
+
+        let waits: Vec<_> = std::iter::from_fn(|| attempts.failed()).collect();
+
+        assert_eq!(waits, secs(&[5, 10, 20, 40, 60, 60, 60]));
+        assert_eq!(attempts.failures, MAX_FAILED_ATTEMPTS);
+    }
+
+    #[test]
+    fn output_resets_the_failed_attempts_and_the_wait() {
+        let mut attempts = Attempts::new(RECONNECT_DELAY);
+        for _ in 0..3 {
+            attempts.failed();
+        }
+
+        assert_eq!(attempts.succeeded(), Duration::from_secs(5));
+        let waits: Vec<_> = std::iter::from_fn(|| attempts.failed()).collect();
+
+        assert_eq!(waits, secs(&[5, 10, 20, 40, 60, 60, 60]));
+    }
+
+    #[test]
+    fn the_schedule_scales_with_the_first_delay() {
+        let first = Duration::from_millis(10);
+        assert_eq!(retry_delay(first, 1), first);
+        assert_eq!(retry_delay(first, 4), Duration::from_millis(80));
+        assert_eq!(retry_delay(first, 7), Duration::from_millis(120));
+    }
+
+    #[test]
+    fn first_reconnect_delay_values() {
+        for (value, want) in [
+            ("", RECONNECT_DELAY),
+            ("10ms", Duration::from_millis(10)),
+            ("2s", Duration::from_secs(2)),
+            ("0", RECONNECT_DELAY),
+            ("-1s", RECONNECT_DELAY),
+            ("seven", RECONNECT_DELAY),
+        ] {
+            assert_eq!(first_reconnect_delay_from(value), want, "{value:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_eighth_failed_attempt_in_a_row_stops_the_shell() {
+        let state = State::new();
+        let mut attempts = Attempts::new(Duration::from_millis(1));
+        for _ in 1..MAX_FAILED_ATTEMPTS {
+            retry_after_failure(&state, &mut attempts, "connection refused").await;
+            assert!(!state.done());
+        }
+
+        retry_after_failure(&state, &mut attempts, "connection refused").await;
+
+        assert!(state.is_cancelled() && !state.user_cancelled());
+    }
+
+    #[test]
+    fn give_up_message_text() {
+        assert_eq!(
+            give_up_message("websocket: bad handshake"),
+            "Shell connection failed 8 times in a row, last error: websocket: bad handshake. Run 'qovery shell' again."
+        );
+    }
+
+    fn close(code: u16, text: &str) -> ReadError {
+        ReadError::Close(qovery_cmd_log::ws::CloseError {
+            code,
+            text: text.to_string(),
+        })
+    }
+
+    #[test]
+    fn a_refusal_stops_the_shell_at_once() {
+        for code in [1007, 1008] {
+            let state = State::new();
+
+            on_close(&state, &close(code, "permission denied"), "req-1");
+
+            assert!(state.is_cancelled(), "{code}");
+        }
+    }
+
+    #[test]
+    fn other_closes_retry() {
+        for (code, text) in [
+            (1011, "boom"),
+            (
+                1011,
+                "Deadline of 90s exceeded for receiving agent response",
+            ),
+            (1006, "unexpected EOF"),
+            (4000, "custom"),
+        ] {
+            let state = State::new();
+
+            on_close(&state, &close(code, text), "req-1");
+
+            assert!(!state.done(), "{code} {text}");
+        }
+    }
+
+    #[test]
+    fn every_run_draws_its_own_external_request_id() {
+        let id = |url: String| {
+            let url = url::Url::parse(&url).unwrap();
+            let id = url
+                .query_pairs()
+                .find(|(k, _)| k == "external_request_id")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            let parsed = uuid::Uuid::parse_str(&id).unwrap_or_else(|_| panic!("{id:?}"));
+            assert_eq!(parsed.get_version_num(), 4);
+            id
+        };
+        let req = ShellRequest {
+            service_id: "svc-1".to_string(),
+            ..Default::default()
+        };
+
+        assert_ne!(
+            id(run_url(&req, "/shell/exec")),
+            id(run_url(&req, "/shell/exec"))
         );
     }
 }
