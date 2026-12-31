@@ -30,6 +30,8 @@ requests from both logs, for a request one CLI sends by design (a drift listed i
 A case can also assert what both CLIs must do, on top of parity:
   "expect": {"exit": 1, "stdout_contains": "...", "requests": ["GET /environment/env-1/application"]}
 "requests" is the exact ordered list of "METHOD /path" the CLI must send; "stdout" is the exact stdout.
+"request_counts": {"GET /path": 8} and "stderr_counts": {"text": 8} are how many times a request or a text must occur.
+A case that hits its timeout has the exit "timeout", so an "exit" expectation also proves that the CLI ended.
 Volatile values are normalized: logrus timestamps, durations like "1.234s", the sandbox paths, and the random
 external_request_id of a shell run (numbered in order of appearance, so the dials that share one still show it).
 """
@@ -205,10 +207,15 @@ def unmet_expectations(expect, side, result):
         unmet.append("%s/expect: stdout without %r, got %r" % (side, expect["stdout_contains"], result["stdout"]))
     if "stdout" in expect and result["stdout"] != expect["stdout"]:
         unmet.append("%s/expect: stdout %r, got %r" % (side, expect["stdout"], result["stdout"]))
-    if "requests" in expect:
-        sent = [r["method"] + " " + r["path"] for r in map(json.loads, filter(None, result["requests"].split("\n")))]
-        if sent != expect["requests"]:
-            unmet.append("%s/expect: requests %s, got %s" % (side, expect["requests"], sent))
+    sent = [r["method"] + " " + r["path"] for r in map(json.loads, filter(None, result["requests"].split("\n")))]
+    if "requests" in expect and sent != expect["requests"]:
+        unmet.append("%s/expect: requests %s, got %s" % (side, expect["requests"], sent))
+    for request, count in (expect.get("request_counts") or {}).items():
+        if sent.count(request) != count:
+            unmet.append("%s/expect: %d x %s, got %d" % (side, count, request, sent.count(request)))
+    for text, count in (expect.get("stderr_counts") or {}).items():
+        if result["stderr"].count(text) != count:
+            unmet.append("%s/expect: %d x %r in stderr, got %d" % (side, count, text, result["stderr"].count(text)))
     return unmet
 
 

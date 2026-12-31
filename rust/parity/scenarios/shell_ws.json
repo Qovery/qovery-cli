@@ -674,6 +674,14 @@
    "timeout": 30,
    "env": {
     "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "Connected to shell with requestId: req-": 8,
+     "failed 8 times in a row, last error:": 1
+    }
    }
   },
   {
@@ -695,6 +703,14 @@
    "env": {
     "QOVERY_SHELL_RECONNECT_DELAY": "10ms",
     "QOVERY_WS_URL": "ws://127.0.0.1:1"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "WebSocket connection failed": 8,
+     "failed 8 times in a row, last error:": 1
+    }
    }
   },
   {
@@ -715,6 +731,14 @@
    "timeout": 30,
    "env": {
     "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 8,
+     "Connected to shell with requestId: req-": 8,
+     "failed 8 times in a row, last error:": 1
+    }
    }
   },
   {
@@ -735,6 +759,9 @@
    "timeout": 30,
    "env": {
     "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0
    }
   },
   {
@@ -775,6 +802,13 @@
    "timeout": 30,
    "env": {
     "QOVERY_SHELL_RECONNECT_DELAY": "10ms"
+   },
+   "expect": {
+    "exit": 0,
+    "stderr_counts": {
+     "Attempting to (re)connect": 1,
+     "Retrying in": 0
+    }
    }
   },
   {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -513,14 +514,24 @@ func TestRetryDelayDoublesUpToTwelveTimesTheFirst(t *testing.T) {
 	assert.Equal(t, 120*time.Millisecond, retryDelay(10*time.Millisecond, 7))
 }
 
+func TestRetryDelaySaturatesInsteadOfOverflowing(t *testing.T) {
+	for failures := 1; failures < MaxFailedAttempts; failures++ {
+		assert.Equal(t, time.Duration(math.MaxInt64), retryDelay(time.Duration(math.MaxInt64), failures))
+	}
+	assert.Equal(t, time.Duration(math.MaxInt64), retryDelay(time.Duration(math.MaxInt64)/3, 7))
+}
+
 func TestFirstReconnectDelay(t *testing.T) {
 	for value, want := range map[string]time.Duration{
-		"":      ReconnectDelay,
-		"10ms":  10 * time.Millisecond,
-		"2s":    2 * time.Second,
-		"0":     ReconnectDelay,
-		"-1s":   ReconnectDelay,
-		"seven": ReconnectDelay,
+		"":         ReconnectDelay,
+		"10ms":     10 * time.Millisecond,
+		"2s":       2 * time.Second,
+		"1m":       MaxReconnectDelay,
+		"61s":      ReconnectDelay,
+		"2000000h": ReconnectDelay,
+		"0":        ReconnectDelay,
+		"-1s":      ReconnectDelay,
+		"seven":    ReconnectDelay,
 	} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("QOVERY_SHELL_RECONNECT_DELAY", value)

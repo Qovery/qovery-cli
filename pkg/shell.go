@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,7 +37,8 @@ const MaxReconnectDelay = 60 * time.Second
 // writes an audit entry.
 const MaxFailedAttempts = 8
 
-// ReconnectDelayEnv overrides ReconnectDelay with a Go duration, the later waits scaling with it.
+// ReconnectDelayEnv overrides ReconnectDelay with a Go duration up to MaxReconnectDelay, the later waits scaling
+// with it.
 const ReconnectDelayEnv = "QOVERY_SHELL_RECONNECT_DELAY"
 
 const PingInterval = 30 * time.Second
@@ -312,19 +314,28 @@ func (r *shellRelay) waitToRetry(ctx context.Context, delay time.Duration) {
 }
 
 // retryDelay is the wait after the given number of failed attempts in a row (from 1): first, doubled at each
-// failure, at most MaxReconnectDelay/ReconnectDelay times first.
+// failure, at most MaxReconnectDelay/ReconnectDelay times first. It saturates instead of overflowing.
 func retryDelay(first time.Duration, failures int) time.Duration {
-	ceiling := first * (MaxReconnectDelay / ReconnectDelay)
+	const factor = MaxReconnectDelay / ReconnectDelay
+	ceiling := time.Duration(math.MaxInt64)
+	if first <= ceiling/factor {
+		ceiling = first * factor
+	}
 	delay := first
 	for i := 1; i < failures && delay < ceiling; i++ {
-		delay *= 2
+		if delay > ceiling/2 {
+			delay = ceiling
+		} else {
+			delay *= 2
+		}
 	}
-	return min(delay, ceiling)
+	return delay
 }
 
-// firstReconnectDelay is ReconnectDelay, or the positive Go duration set in ReconnectDelayEnv.
+// firstReconnectDelay is ReconnectDelay, or the Go duration set in ReconnectDelayEnv when it is positive and at most
+// MaxReconnectDelay.
 func firstReconnectDelay() time.Duration {
-	if delay, err := time.ParseDuration(os.Getenv(ReconnectDelayEnv)); err == nil && delay > 0 {
+	if delay, err := time.ParseDuration(os.Getenv(ReconnectDelayEnv)); err == nil && delay > 0 && delay <= MaxReconnectDelay {
 		return delay
 	}
 	return ReconnectDelay

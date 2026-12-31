@@ -27,7 +27,7 @@ const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(60);
 /// Failed attempts in a row that end the shell: each attempt passes the gateway's permission check, and each
 /// check writes an audit entry.
 const MAX_FAILED_ATTEMPTS: u32 = 8;
-/// Overrides `RECONNECT_DELAY` with a Go duration, the later waits scaling with it.
+/// Overrides `RECONNECT_DELAY` with a Go duration up to `MAX_RECONNECT_DELAY`, the later waits scaling with it.
 const RECONNECT_DELAY_ENV: &str = "QOVERY_SHELL_RECONNECT_DELAY";
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(75);
@@ -646,7 +646,7 @@ impl Attempts {
 }
 
 /// `retryDelay`: the wait after `failures` failed attempts in a row (from 1), `first` doubled at each failure, at
-/// most `MAX_RECONNECT_DELAY / RECONNECT_DELAY` times `first`.
+/// most `MAX_RECONNECT_DELAY / RECONNECT_DELAY` times `first`. It saturates instead of overflowing.
 fn retry_delay(first: Duration, failures: u32) -> Duration {
     let ceiling =
         first.saturating_mul((MAX_RECONNECT_DELAY.as_secs() / RECONNECT_DELAY.as_secs()) as u32);
@@ -660,14 +660,15 @@ fn retry_delay(first: Duration, failures: u32) -> Duration {
     delay.min(ceiling)
 }
 
-/// `firstReconnectDelay`: `RECONNECT_DELAY`, or the positive Go duration set in `RECONNECT_DELAY_ENV`.
+/// `firstReconnectDelay`: `RECONNECT_DELAY`, or the Go duration set in `RECONNECT_DELAY_ENV` when it is positive and
+/// at most `MAX_RECONNECT_DELAY`.
 fn first_reconnect_delay() -> Duration {
     first_reconnect_delay_from(&std::env::var(RECONNECT_DELAY_ENV).unwrap_or_default())
 }
 
 fn first_reconnect_delay_from(value: &str) -> Duration {
     match qovery_log::gofmt::parse_duration(value) {
-        Ok(delay) if !delay.is_zero() => delay,
+        Ok(delay) if !delay.is_zero() && delay <= MAX_RECONNECT_DELAY => delay,
         _ => RECONNECT_DELAY,
     }
 }
@@ -975,11 +976,22 @@ mod tests {
     }
 
     #[test]
+    fn the_schedule_saturates_instead_of_overflowing() {
+        for failures in 1..MAX_FAILED_ATTEMPTS {
+            assert_eq!(retry_delay(Duration::MAX, failures), Duration::MAX);
+        }
+        assert_eq!(retry_delay(Duration::MAX / 3, 7), Duration::MAX);
+    }
+
+    #[test]
     fn first_reconnect_delay_values() {
         for (value, want) in [
             ("", RECONNECT_DELAY),
             ("10ms", Duration::from_millis(10)),
             ("2s", Duration::from_secs(2)),
+            ("1m", MAX_RECONNECT_DELAY),
+            ("61s", RECONNECT_DELAY),
+            ("2000000h", RECONNECT_DELAY),
             ("0", RECONNECT_DELAY),
             ("-1s", RECONNECT_DELAY),
             ("seven", RECONNECT_DELAY),
