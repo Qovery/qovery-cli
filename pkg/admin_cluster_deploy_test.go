@@ -96,7 +96,7 @@ func TestDeployEndsARefusedStartAtOnceWithoutPolling(t *testing.T) {
 }
 
 func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
-	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			api := &deployAPI{deployStatuses: []int{status}}
 			setupDeploy(t, api)
@@ -110,6 +110,20 @@ func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
 			assert.Equal(t, "START_UNCONFIRMED", result.ClustersWithoutResult[0].CurrentStatus)
 		})
 	}
+}
+
+func TestDeployEndsAStartAnsweredWithA5xxAfterTheSignInAsUnconfirmed(t *testing.T) {
+	api := &deployAPI{deployStatuses: []int{http.StatusUnauthorized, http.StatusBadGateway}}
+	fixture := setupDeploy(t, api)
+
+	result := deployOneCluster(t)
+
+	assert.Equal(t, 1, fixture.interactiveLogins)
+	assert.Equal(t, []string{"Bearer expired-token", "Bearer renewed-token"}, api.deployTokens)
+	assert.Equal(t, 1, api.statusReads, "only the read before the start")
+	assert.Empty(t, result.ProcessedClusters)
+	require.Len(t, result.ClustersWithoutResult, 1)
+	assert.Equal(t, "START_UNCONFIRMED", result.ClustersWithoutResult[0].CurrentStatus)
 }
 
 func TestDeployEndsAStartWithNoAnswerAsUnconfirmed(t *testing.T) {
@@ -171,10 +185,12 @@ func TestUpgradeWithNoAnswerIsUnconfirmed(t *testing.T) {
 
 func TestUpgradeAnsweredWithA5xxIsUnconfirmedAndWithA4xxRefused(t *testing.T) {
 	for status, want := range map[int]clusterStart{
-		http.StatusBadGateway:     clusterStartUnconfirmed,
-		http.StatusGatewayTimeout: clusterStartUnconfirmed,
-		http.StatusBadRequest:     clusterStartRefused,
-		http.StatusNotFound:       clusterStartRefused,
+		http.StatusInternalServerError: clusterStartUnconfirmed,
+		http.StatusBadGateway:          clusterStartUnconfirmed,
+		http.StatusServiceUnavailable:  clusterStartUnconfirmed,
+		http.StatusGatewayTimeout:      clusterStartUnconfirmed,
+		http.StatusBadRequest:          clusterStartRefused,
+		http.StatusNotFound:            clusterStartRefused,
 	} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			upgrades := 0

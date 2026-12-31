@@ -986,7 +986,9 @@ mod tests {
     fn start_answered_with_a_5xx_is_unconfirmed_and_never_sent_again() {
         let mut logins = 0;
         for (statuses, line) in [
-            (&[502u16], "502 Bad Gateway"),
+            (&[500u16], "500 Internal Server Error"),
+            (&[502], "502 Bad Gateway"),
+            (&[503], "503 Service Unavailable"),
             (&[504], "504 Gateway Timeout"),
         ] {
             let (url, requests) = serve_statuses(statuses);
@@ -998,6 +1000,23 @@ mod tests {
             );
             assert_eq!((logins, requests.lock().unwrap().len()), (0, 1));
         }
+    }
+
+    #[test]
+    fn start_answered_with_a_5xx_after_the_sign_in_is_unconfirmed() {
+        let (url, requests) = serve_statuses(&[401, 502]);
+        let mut logins = 0;
+        assert_eq!(
+            start(&url, &mut logins),
+            Ok(Start::Unconfirmed(
+                "could not deploy cluster : 502 Bad Gateway. body".to_string()
+            ))
+        );
+        assert_eq!(logins, 1);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("Bearer expired-token"));
+        assert!(requests[1].contains("Bearer renewed-token"));
     }
 
     #[test]
@@ -1053,7 +1072,9 @@ mod tests {
     #[test]
     fn upgrade_answered_with_a_5xx_is_unconfirmed_and_with_a_4xx_refused() {
         for (statuses, unconfirmed) in [
-            (&[502u16], true),
+            (&[500u16], true),
+            (&[502], true),
+            (&[503], true),
             (&[504], true),
             (&[400], false),
             (&[404], false),
