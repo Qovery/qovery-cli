@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,7 @@ func TestDeployEndsARefusedStartAtOnceWithoutPolling(t *testing.T) {
 	for name, statuses := range map[string][]int{
 		"second 401": {http.StatusUnauthorized},
 		"400":        {http.StatusBadRequest},
+		"404":        {http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := &deployAPI{deployStatuses: statuses}
@@ -89,6 +91,23 @@ func TestDeployEndsARefusedStartAtOnceWithoutPolling(t *testing.T) {
 			assert.Empty(t, result.ProcessedClusters)
 			require.Len(t, result.ClustersWithoutResult, 1)
 			assert.Equal(t, "TRIGGER_REFUSED", result.ClustersWithoutResult[0].CurrentStatus)
+		})
+	}
+}
+
+func TestDeployEndsAStartAnsweredWithA5xxAsUnconfirmed(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			api := &deployAPI{deployStatuses: []int{status}}
+			setupDeploy(t, api)
+
+			result := deployOneCluster(t)
+
+			assert.Len(t, api.deployTokens, 1, "the start is never sent again")
+			assert.Equal(t, 1, api.statusReads, "only the read before the start")
+			assert.Empty(t, result.ProcessedClusters)
+			require.Len(t, result.ClustersWithoutResult, 1)
+			assert.Equal(t, "START_UNCONFIRMED", result.ClustersWithoutResult[0].CurrentStatus)
 		})
 	}
 }
@@ -148,4 +167,35 @@ func TestUpgradeWithNoAnswerIsUnconfirmed(t *testing.T) {
 	assert.Equal(t, clusterStartUnconfirmed, start)
 	require.Error(t, err)
 	assert.Equal(t, `Post "http://`+addr+`/cluster/c-1/upgrade": dial tcp `+addr+`: connect: connection refused`, err.Error())
+}
+
+func TestUpgradeAnsweredWithA5xxIsUnconfirmedAndWithA4xxRefused(t *testing.T) {
+	for status, want := range map[int]clusterStart{
+		http.StatusBadGateway:     clusterStartUnconfirmed,
+		http.StatusGatewayTimeout: clusterStartUnconfirmed,
+		http.StatusBadRequest:     clusterStartRefused,
+		http.StatusNotFound:       clusterStartRefused,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			upgrades := 0
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path == "/cluster/c-1/upgrade" {
+					upgrades++
+				}
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(api.Close)
+			t.Setenv("QOVERY_API_URL", api.URL)
+			client := utils.GetQoveryClient("Bearer", "token")
+			service, err := NewAdminClusterBatchDeployServiceImpl(true, 1, 0, "batch", "1.36", true)
+			require.NoError(t, err)
+
+			start, err := service.upgradeCluster(&client, "c-1", true)
+
+			assert.Equal(t, want, start)
+			assert.Equal(t, 1, upgrades)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), strconv.Itoa(status))
+		})
+	}
 }

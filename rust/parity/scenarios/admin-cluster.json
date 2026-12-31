@@ -846,9 +846,9 @@
     {
      "method": "POST",
      "path": "/cluster/deploy/c-2",
-     "status": 500,
+     "status": 404,
      "body": {
-      "message": "boom"
+      "message": "not found"
      }
     }
    ],
@@ -866,6 +866,266 @@
      "POST /cluster/deploy/c-1",
      "GET /organization/org-1/cluster/c-2/status",
      "POST /cluster/deploy/c-2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 5xx not confirmed",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "OrganizationId=org-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-2/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-2",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 502,
+     "body_raw": "bad gateway"
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-2",
+     "status": 504,
+     "body_raw": "gateway timeout"
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 502 Bad Gateway. bad gateway; it may run server-side, not started again\n",
+     "[Organization 'my-org' - Cluster 'beta'] - Start not confirmed: could not deploy cluster : 504 Gateway Timeout. gateway timeout; it may run server-side, not started again\n",
+     "No more deployment to process\n2 clusters without a deployment result:\n",
+     "START_UNCONFIRMED",
+     "START_UNCONFIRMED",
+     "\n2 clusters deployed:\n"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1",
+     "GET /organization/org-1/cluster/c-2/status",
+     "POST /cluster/deploy/c-2"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy start 404 refused",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/deploy/c-1",
+     "status": 404,
+     "body": {
+      "message": "not found"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 404 Not Found.",
+     "TRIGGER_REFUSED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/deploy/c-1"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 502",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 502,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: 502 Bad Gateway; it may run server-side",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/c-1/upgrade"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 504",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 504,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: 504 Gateway Timeout; it may run server-side",
+     "START_UNCONFIRMED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/c-1/upgrade"
+    ]
+   }
+  },
+  {
+   "name": "cluster deploy upgrade 400",
+   "args": [
+    "admin",
+    "cluster",
+    "deploy",
+    "-c",
+    "-r",
+    "0",
+    "-y",
+    "-k",
+    "1.31",
+    "-f",
+    "ClusterId=c-1"
+   ],
+   "fixtures": [
+    {
+     "method": "GET",
+     "path": "/organization/org-1/cluster/c-1/status",
+     "status": 200,
+     "body": {
+      "cluster_id": "c-1",
+      "status": "DEPLOYED",
+      "is_deployed": true,
+      "reason": "UNSPECIFIED"
+     }
+    },
+    {
+     "method": "POST",
+     "path": "/cluster/c-1/upgrade",
+     "status": 400,
+     "body": {
+      "message": "boom"
+     }
+    }
+   ],
+   "expect": {
+    "exit": 0,
+    "stdout_contains": [
+     "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: 400 Bad Request ",
+     "TRIGGER_REFUSED"
+    ],
+    "requests": [
+     "GET /listClustersEligibleToUpdate",
+     "GET /organization/org-1/cluster/c-1/status",
+     "POST /cluster/c-1/upgrade"
     ]
    }
   },

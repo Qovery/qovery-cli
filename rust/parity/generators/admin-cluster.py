@@ -144,10 +144,28 @@ case("cluster deploy trigger refused", C + ["deploy", "-c", "-r", "0", "-f", "Cl
      expect={"exit": 0, "stdout_contains": "[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 400 Bad Request.",
              "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
 case("cluster deploy every cluster refused", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
-     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 500, {"message": "boom"})],
+     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 400, {"message": "bad request"}), fx("POST", "/cluster/deploy/c-2", 404, {"message": "not found"})],
      expect={"exit": 0, "stdout_contains": ["No more deployment to process\n2 clusters without a deployment result:\n",
                                             "TRIGGER_REFUSED", "TRIGGER_REFUSED", "\n2 clusters deployed:\n"],
              "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
+# a 5xx on the start may come from a gateway in front of a deployment q-core started: not confirmed, never sent again
+case("cluster deploy start 5xx not confirmed", C + ["deploy", "-c", "-r", "0", "-f", "OrganizationId=org-1"],
+     fixtures=ST1 + ST2 + [fx("POST", "/cluster/deploy/c-1", 502, body_raw="bad gateway"), fx("POST", "/cluster/deploy/c-2", 504, body_raw="gateway timeout")],
+     expect={"exit": 0, "stdout_contains": [
+         "[Organization 'my-org' - Cluster 'alpha'] - Start not confirmed: could not deploy cluster : 502 Bad Gateway. bad gateway; it may run server-side, not started again\n",
+         "[Organization 'my-org' - Cluster 'beta'] - Start not confirmed: could not deploy cluster : 504 Gateway Timeout. gateway timeout; it may run server-side, not started again\n",
+         "No more deployment to process\n2 clusters without a deployment result:\n", "START_UNCONFIRMED", "START_UNCONFIRMED", "\n2 clusters deployed:\n"],
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1"), status_req("c-2"), deploy_req("c-2")]})
+case("cluster deploy start 404 refused", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
+     fixtures=ST1 + [fx("POST", "/cluster/deploy/c-1", 404, {"message": "not found"})],
+     expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - Error on deploy: could not deploy cluster : 404 Not Found.", "TRIGGER_REFUSED"],
+             "requests": [LIST, status_req("c-1"), deploy_req("c-1")]})
+for status, reason, end in [(502, "Bad Gateway", "START_UNCONFIRMED"), (504, "Gateway Timeout", "START_UNCONFIRMED"), (400, "Bad Request", "TRIGGER_REFUSED")]:
+    line = ("Start not confirmed: %d %s; it may run server-side" if end == "START_UNCONFIRMED" else "Error on deploy: %d %s ") % (status, reason)
+    case("cluster deploy upgrade %d" % status, C + ["deploy", "-c", "-r", "0", "-y", "-k", "1.31", "-f", "ClusterId=c-1"],
+         fixtures=ST1 + [fx("POST", "/cluster/c-1/upgrade", status, {"message": "boom"})],
+         expect={"exit": 0, "stdout_contains": ["[Organization 'my-org' - Cluster 'alpha'] - " + line, end],
+                 "requests": [LIST, status_req("c-1"), "POST /cluster/c-1/upgrade"]})
 case("cluster deploy status 500 while polling", C + ["deploy", "-c", "-r", "0", "-f", "ClusterId=c-1"],
      fixtures=[fx("GET", "/organization/org-1/cluster/c-1/status", responses=[
          {"status": 200, "body": cstatus("c-1", "DEPLOYED")}, {"status": 500, "body": {"message": "boom"}},

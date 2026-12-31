@@ -696,15 +696,24 @@ type clusterStart int
 
 const (
 	clusterStarted clusterStart = iota
-	// clusterStartRefused the API answered with an error: nothing runs
+	// clusterStartRefused the API refused it with a 4xx: nothing runs
 	clusterStartRefused
-	// clusterStartUnconfirmed no answer (network error, timeout): the deployment may run server-side
+	// clusterStartUnconfirmed no answer (network error, timeout) or a 5xx: the deployment may run server-side
 	clusterStartUnconfirmed
 	// clusterStartTokenError no access token to send the request: the command stops
 	clusterStartTokenError
 )
 
 const clusterStartTimeout = 60 * time.Second
+
+// startNotAccepted is how a non-200 answer to the start ends it: a 5xx may come from a gateway in front of a
+// deployment q-core started
+func startNotAccepted(statusCode int) clusterStart {
+	if statusCode >= http.StatusInternalServerError {
+		return clusterStartUnconfirmed
+	}
+	return clusterStartRefused
+}
 
 func (service AdminClusterBatchDeployServiceImpl) deployCluster(clusterId string, dryRunDisabled bool) (clusterStart, error) {
 	return startClusterDeployment(utils.GetAdminUrl()+"/cluster/deploy/"+clusterId, dryRunDisabled, clusterStartTimeout)
@@ -724,7 +733,7 @@ func startClusterDeployment(url string, dryRunDisabled bool, timeout time.Durati
 	case err != nil:
 		return clusterStartUnconfirmed, err
 	case response.statusCode != http.StatusOK:
-		return clusterStartRefused, fmt.Errorf("could not deploy cluster : %s. %s", response.status, string(response.body))
+		return startNotAccepted(response.statusCode), fmt.Errorf("could not deploy cluster : %s. %s", response.status, string(response.body))
 	}
 	return clusterStarted, nil
 }
@@ -788,9 +797,9 @@ func (service AdminClusterBatchDeployServiceImpl) upgradeCluster(qoveryClient **
 	case response == nil:
 		return clusterStartUnconfirmed, err
 	case response.StatusCode != http.StatusOK && err != nil:
-		return clusterStartRefused, err
+		return startNotAccepted(response.StatusCode), err
 	case response.StatusCode != http.StatusOK:
-		return clusterStartRefused, fmt.Errorf("unexpected status %s", response.Status)
+		return startNotAccepted(response.StatusCode), fmt.Errorf("unexpected status %s", response.Status)
 	}
 	return clusterStarted, nil
 }

@@ -565,10 +565,22 @@ struct DeployResult {
 #[derive(Debug, PartialEq)]
 enum Start {
     Started,
-    /// The API answered with an error: nothing runs.
+    /// The API refused it with a 4xx: nothing runs.
     Refused(String),
-    /// No answer (network error, timeout): the deployment may run server-side.
+    /// No answer (network error, timeout) or a 5xx: the deployment may run server-side.
     Unconfirmed(String),
+}
+
+impl Start {
+    /// `startNotAccepted`: a non-200 answer to the start. A 5xx may come from a gateway in front of a deployment
+    /// q-core started.
+    fn not_accepted(status: u16, err: String) -> Start {
+        if status >= 500 {
+            Start::Unconfirmed(err)
+        } else {
+            Start::Refused(err)
+        }
+    }
 }
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -720,11 +732,14 @@ fn start_cluster_deployment(
     }
     Ok(match res {
         Err(e) => Start::Unconfirmed(e),
-        Ok(r) if r.status != 200 => Start::Refused(format!(
-            "could not deploy cluster : {}. {}",
-            r.status_line(),
-            r.text()
-        )),
+        Ok(r) if r.status != 200 => Start::not_accepted(
+            r.status,
+            format!(
+                "could not deploy cluster : {}. {}",
+                r.status_line(),
+                r.text()
+            ),
+        ),
         Ok(_) => Start::Started,
     })
 }
@@ -756,10 +771,12 @@ fn upgrade_cluster(
         return Err(e);
     }
     Ok(match res {
-        Err(e) if e.status.is_none() => Start::Unconfirmed(e.to_string()),
-        Err(e) => Start::Refused(e.to_string()),
+        Err(e) => match e.status {
+            None => Start::Unconfirmed(e.to_string()),
+            Some(status) => Start::not_accepted(status, e.to_string()),
+        },
         Ok(r) if r.status != 200 => {
-            Start::Refused(format!("unexpected status {}", r.status_line()))
+            Start::not_accepted(r.status, format!("unexpected status {}", r.status_line()))
         }
         Ok(_) => Start::Started,
     })
@@ -954,6 +971,33 @@ mod tests {
             ))
         );
         assert_eq!((logins, requests.lock().unwrap().len()), (1, 1));
+
+        let (url, requests) = serve_statuses(&[404]);
+        assert_eq!(
+            start(&url, &mut logins),
+            Ok(Start::Refused(
+                "could not deploy cluster : 404 Not Found. body".to_string()
+            ))
+        );
+        assert_eq!((logins, requests.lock().unwrap().len()), (1, 1));
+    }
+
+    #[test]
+    fn start_answered_with_a_5xx_is_unconfirmed_and_never_sent_again() {
+        let mut logins = 0;
+        for (statuses, line) in [
+            (&[502u16], "502 Bad Gateway"),
+            (&[504], "504 Gateway Timeout"),
+        ] {
+            let (url, requests) = serve_statuses(statuses);
+            assert_eq!(
+                start(&url, &mut logins),
+                Ok(Start::Unconfirmed(format!(
+                    "could not deploy cluster : {line}. body"
+                )))
+            );
+            assert_eq!((logins, requests.lock().unwrap().len()), (0, 1));
+        }
     }
 
     #[test]
@@ -1004,6 +1048,32 @@ mod tests {
                 "Post \"http://{addr}/cluster/c-1/upgrade\": dial tcp {addr}: connect: connection refused"
             )))
         );
+    }
+
+    #[test]
+    fn upgrade_answered_with_a_5xx_is_unconfirmed_and_with_a_4xx_refused() {
+        for (statuses, unconfirmed) in [
+            (&[502u16], true),
+            (&[504], true),
+            (&[400], false),
+            (&[404], false),
+        ] {
+            let (url, requests) = serve_statuses(statuses);
+            let base = url.trim_end_matches("/cluster/deploy/c-1");
+            let mut client =
+                qovery_api::Client::new("Bearer token", "test", false).with_base_url(base);
+
+            let started = upgrade_cluster(&mut client, "c-1", true).unwrap();
+
+            let err = match (&started, unconfirmed) {
+                (Start::Unconfirmed(e), true) | (Start::Refused(e), false) => e,
+                _ => panic!("{statuses:?}: {started:?}"),
+            };
+            assert!(err.contains(&statuses[0].to_string()), "{err}");
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert!(requests[0].starts_with("POST /cluster/c-1/upgrade "));
+        }
     }
 
     #[test]
